@@ -1,0 +1,17 @@
+label: Matrix green
+description: Falling columns of code in phosphor green
+charset: " .:+=01<>[]{}$#@"
+jitter: 0.30
+color_mode: duotone
+palettes:
+  - {colors: ["#001a08", "#007a2f", "#12d95a", "#a8ffc4"], accent: "#3dff88"}
+  - {colors: ["#001a16", "#00806a", "#1fe0b8", "#c2fff0"], accent: "#3dffd2"}
+bloom: 0.30
+effects:
+  rain: {amount: 0.45}
+  pulse: {amount: 0.22}
+  density: {amount: 0.10}
+  glitch: {amount: 0.35}
+shift: {mode: none}
+verbs: machine
+hud_stat: energy

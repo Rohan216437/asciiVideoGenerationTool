@@ -1,0 +1,17 @@
+label: Neon pink and blue
+description: Two-tone club lights that trade places on the downbeat
+charset: " .:-=+*#%@"
+color_mode: duotone
+palettes:
+  - {colors: ["#140a3c", "#2b4bff", "#b23cff", "#ff4fa3", "#ffd9ec"], accent: "#ff5fae"}
+  - {colors: ["#03122e", "#0077ff", "#00d0ff", "#7af0ff", "#f0fdff"], accent: "#38d4ff"}
+  - {colors: ["#1b0330", "#8a1cff", "#ff2bd6", "#ff8ad1", "#fff0fa"], accent: "#e05cff"}
+bloom: 0.35
+effects:
+  pulse: {amount: 0.30}
+  density: {amount: 0.12}
+  shockwave: {amount: 0.55}
+  zoom: {amount: 0.02}
+shift: {mode: cycle, every_downbeats: 4}
+verbs: neon
+hud_stat: beat

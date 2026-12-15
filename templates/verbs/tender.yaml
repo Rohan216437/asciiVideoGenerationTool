@@ -1,0 +1,35 @@
+loops: ["while the_tide.breathes():", "while candle.burns():", "for wave in evening:"]
+openers: ["for breath in voice:", "if the_light.fades():", "with eyes.closed():", "if strings.enter():"]
+statements:
+  - "water.fill(room, slowly)"
+  - "light.lean(on_=window)"
+  - "breath.hold(a_little)"
+  - "warmth.drift(upwards)"
+  - "strings.sway(together)"
+  - "dust.float(in_=sun)"
+  - "distance.soften(edges)"
+  - "evening.pour(gold)"
+  - "voice.rest(on_=strings)"
+  - "snow.land(quietly)"
+  - "memory.return_(softer)"
+  - "curtain.move(once)"
+  - "sky.fade(to=plum)"
+  - "lamp.glow(through=rain)"
+  - "letter.stay(unsent)"
+  - "shore.wait(for_=us)"
+  - "silver.gather(here)"
+  - "clouds.part(slowly)"
+  - "night.tuck(stars, in_)"
+  - "hands.let(go)"
+  - "echo.grow(small)"
+blocks:
+  - ["for note in piano:", "    ripple.spread(note)", "    ripple.vanish()"]
+  - ["def breathe(t):", "    slow = 0.5 + 0.5 * math.sin(t / 2)", "    return smooth(slow, 0.1, 0.9)"]
+  - ["with strings.alone() as air:", "    air.swell(0.2)", "    air.hang(there)", "    air.fall(asleep)"]
+  - ["for leaf in garden:", "    leaf.turn(to=light)"]
+  - ["if moon.rises():", "    water.copy(moon)", "    water.keep(it)"]
+  - ["def lull(t):", "    sway = math.sin(t * TAU / 8)", "    return 0.5 + 0.2 * sway"]
+  - ["while rain.talks():", "    window.listen()", "    window.blur(0.3)"]
+  - ["def hold(x, t):", "    return x * math.exp(-t / 4)"]
+  - ["with old_photo.open() as day:", "    day.warm(hands)", "    day.close(softly)"]
+  - ["for star in quiet_sky:", "    star.blink(twice)", "    star.lean(closer)", "    star.stay()"]

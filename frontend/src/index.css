@@ -1,0 +1,54 @@
+@import 'tailwindcss';
+
+@font-face { font-family: 'JetBrains Mono'; font-weight: 400; font-display: swap; src: url('../../assets/fonts/JetBrainsMono-Regular.ttf') format('truetype'); }
+@font-face { font-family: 'JetBrains Mono'; font-weight: 700; font-display: swap; src: url('../../assets/fonts/JetBrainsMono-Bold.ttf') format('truetype'); }
+
+@theme {
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+
+  /* the same near-black and bar colours the videos use */
+  --color-page: #0b0d10;
+  --color-panel: #12151a;
+  --color-raised: #1a1e25;
+  --color-line: #2a3038;
+  --color-ink: #e8ebf0;
+  --color-soft: #a3acb9;
+  --color-faint: #7d8796;
+  --color-accent: #ffb25a;
+  --color-good: #3fcf7f;
+  --color-warn: #fbb315;
+  --color-bad: #ff7a70;
+
+  --color-youtube: #338ced;
+  --color-instagram: #e76624;
+  --color-third: #00a888;
+}
+
+@layer base {
+  body { @apply bg-page text-ink font-sans text-[15px] leading-normal antialiased; }
+  h1 { @apply font-mono text-xl font-bold tracking-tight text-balance; }
+  h2 { @apply font-mono text-[15px] font-bold; }
+  button, select, summary, label:has(input[type='checkbox'], input[type='file']) { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+  a { text-underline-offset: 3px; }
+  dialog::backdrop { background: rgb(4 5 7 / 0.72); }
+  input[type='range'], input[type='checkbox'], input[type='radio'] { accent-color: var(--color-accent); }
+}
+
+@layer components {
+  .field { @apply w-full rounded-md border border-line bg-page px-3 py-2 text-ink placeholder:text-faint; }
+  .field:hover { border-color: #3b434e; }
+  .num { font-variant-numeric: tabular-nums; }
+  /* the highlight bar of the code panel, reused for whatever is active */
+  .bar { background: color-mix(in srgb, var(--color-accent) 13%, transparent); box-shadow: inset 3px 0 0 var(--color-accent); }
+}
+
+/* wavesurfer draws inside a shadow root */
+.wave ::part(region-handle) { width: 10px !important; border-color: var(--color-accent) !important; border-width: 3px !important; border-radius: 0 !important; }
+.wave ::part(region) { border-radius: 0 !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

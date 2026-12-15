@@ -1,0 +1,44 @@
+def sample(img, x, y):  # colour between four pixels
+    x0, y0 = int(x), int(y)
+    fx, fy = x - x0, y - y0
+    top = img[y0, x0] * (1 - fx) + img[y0, x0 + 1] * fx
+    low = img[y0 + 1, x0] * (1 - fx)
+    low = low + img[y0 + 1, x0 + 1] * fx
+    return top * (1 - fy) + low * fy
+
+
+def smooth(a, lo, hi):  # ease from 0 to 1
+    t = np.clip((a - lo) / (hi - lo), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def setup(ctx):
+    ctx.ramp = {{ ramp }}
+    ctx.rows = round(L.ASCII_H / (L.W / COLS * 1.75))
+    ctx.font = ctx.load("JetBrainsMono", size={{ glyph_size }})
+    ctx.atlas = [ctx.font.mask(c) for c in ctx.ramp]
+    ctx.beats = np.arange(0, DURATION, 60 / BPM)
+
+
+def pulse(ctx, t):  # jumps on the beat, then fades
+    last = ctx.beats[ctx.beats <= t].max(initial=0)
+    return math.exp(-(t - last) / 0.12)
+
+
+def frame(ctx, t):
+    img = ctx.video.at(CLIP[0] + t).crop(CROP)
+    img = img.resize((COLS, ctx.rows), Image.BOX)
+    rgb = np.asarray(img, float) / 255
+    lum = rgb @ [0.2126, 0.7152, 0.0722]
+    hit = pulse(ctx, t)
+{% for line in effect_lines %}
+    {{ line }}
+{% endfor %}
+    i = np.clip(lum * len(ctx.ramp), 0, len(ctx.ramp) - 1)
+    return Frame(ctx.atlas, i.astype(int), rgb)
+
+
+def render(ctx):
+    setup(ctx)
+    for n in range(int(DURATION * FPS)):
+        ctx.write(frame(ctx, n / FPS))

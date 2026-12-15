@@ -1,0 +1,31 @@
+# cp .env.example .env && docker compose up --build   ->   http://localhost:8000
+x-app: &app
+  build: .
+  image: ascii-lyric-studio
+  restart: unless-stopped
+  volumes:
+    - data:/app/data                     # database, work files, finished videos
+    - models:/root/.cache                # Demucs and Whisper models, downloaded once
+    - ./config.yaml:/app/config.yaml:ro
+    - ./styles:/app/styles:ro
+    - ./.env:/app/.env                   # must exist; the encryption key is written into it
+
+services:
+  api:
+    <<: *app
+    command: asciivid api --host 0.0.0.0
+    ports:
+      - "127.0.0.1:8000:8000"            # this computer only: the app has no login
+  worker:
+    <<: *app
+    command: asciivid worker
+    stop_grace_period: 20s
+    # NVIDIA GPU: build with the TORCH_INDEX argument from the Dockerfile, then uncomment
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+
+volumes:
+  data:
+  models:

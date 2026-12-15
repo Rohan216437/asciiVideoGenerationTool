@@ -1,0 +1,34 @@
+loops: ["while ink.flows():", "for page in notebook:", "while the_pen.moves():"]
+openers: ["for word in margin:", "if page.turns():", "with pencil.sharp():", "if ink.runs_out():"]
+statements:
+  - "ink.settle(into=paper)"
+  - "pen.trace(shadow)"
+  - "margin.keep(a_secret)"
+  - "letters.lean(left)"
+  - "typewriter.strike(softly)"
+  - "page.crease(here)"
+  - "sentence.wander(off)"
+  - "carbon.copy(voice)"
+  - "comma.take(a_breath)"
+  - "paper.yellow(slowly)"
+  - "stamp.land(on_=beat)"
+  - "ribbon.fade(a_little)"
+  - "pencil.sketch(voice)"
+  - "eraser.forgive(line)"
+  - "envelope.open(slowly)"
+  - "blot.bloom(blue)"
+  - "stanza.take(shape)"
+  - "paperclip.hold(hope)"
+  - "chapter.begin(again)"
+  - "headline.fade(out_)"
+blocks:
+  - ["for key in typewriter:", "    key.strike(paper)", "    carriage.step()"]
+  - ["def press(ink, t):", "    weight = smooth(ink, 0.1, 0.8)", "    return weight * (1 + 0.1 * t)"]
+  - ["with blank_page() as page:", "    page.wait(for_=voice)", "    page.write(it_down)", "    page.fold(twice)"]
+  - ["for crease in map_:", "    crease.remember(road)"]
+  - ["if candle.leans():", "    shadow.write(back)", "    shadow.sign(it)"]
+  - ["def smudge(x, t):", "    return x + 0.01 * math.sin(t * 2)"]
+  - ["while kettle.sings():", "    page.curl(warmly)", "    page.settle()"]
+  - ["def grain(x, y):", "    n = math.sin(x * 127.1 + y * 311.7)", "    return 0.9 + 0.1 * abs(n)"]
+  - ["with old_letter.open() as fold:", "    fold.smell(of_=summer)", "    fold.close()"]
+  - ["for line in poem:", "    line.count(syllables)", "    line.breathe()", "    line.end(early)"]

@@ -1,0 +1,16 @@
+label: Dense classic
+description: The long traditional ramp in the video's own colours
+charset: " .'`^,:;Il!i><~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$"
+color_mode: full
+saturation: 1.25
+palettes:
+  - {colors: ["#0b0d10", "#f2a65a", "#fff3e0"], accent: "#ffb066"}
+  - {colors: ["#0b0d10", "#6fd3c1", "#e8fffa"], accent: "#74e0cc"}
+cell_fill: 0.14
+effects:
+  pulse: {amount: 0.22}
+  zoom: {amount: 0.02}
+  density: {amount: 0.08}
+shift: {mode: none}
+verbs: default
+hud_stat: energy

@@ -1,0 +1,20 @@
+label: Mono paper
+description: Black ink typed on warm paper
+charset: " .,:;-+=xoahkbdpqwm#%@"
+color_mode: mono
+paper: true
+background: "#ebe4d6"
+palettes:
+  - {colors: ["#8c8478", "#23201c"], accent: "#f2d9a6"}
+  - {colors: ["#8c8478", "#5b1f1a"], accent: "#f0a58c"}
+floor: 0.02
+cell_fill: 0.30
+contrast: 1.3
+gamma: 0.8
+effects:
+  density: {amount: 0.10}
+  zoom: {amount: 0.015}
+  pulse: {amount: 0.12}
+shift: {mode: none}
+verbs: paper
+hud_stat: bpm

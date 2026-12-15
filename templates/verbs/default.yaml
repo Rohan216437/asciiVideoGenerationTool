@@ -1,0 +1,36 @@
+loops: ["while video.plays():", "for frame in song.frames():", "while the_song.lasts():"]
+openers: ["for beat in bar:", "if chorus.is_near():", "with lights.low():", "if drums.enter():", "for letter in line:"]
+statements:
+  - "picture.fill(letters)"
+  - "letters.sway(slowly)"
+  - "shadows.keep(quiet)"
+  - "light.follow(voice)"
+  - "edges.soften(0.4)"
+  - "chords.breathe(in_, out)"
+  - "row.lean(towards=beat)"
+  - "colour.rise(with_=voice)"
+  - "dots.become(words)"
+  - "canvas.hold(still)"
+  - "every_pixel.listen()"
+  - "silence.paint(grey)"
+  - "voice.trace(outline)"
+  - "bass.push(rows, gently)"
+  - "frame.hang(in_=air)"
+  - "melody.climb(stairs)"
+  - "words.arrive(on_time)"
+  - "face.emerge(from_=dots)"
+  - "hush.cover(everything)"
+  - "verse.lead(chorus)"
+  - "echo.come(back)"
+  - "rhythm.hold(hands)"
+blocks:
+  - ["for beat in drums:", "    letters.jump(beat.force)", "    letters.settle()"]
+  - ["def sway(x, t):", "    lean = math.sin(t * TAU / 4)", "    return x + 0.02 * lean"]
+  - ["with guitar.solo() as line:", "    line.draw(across=picture)", "    picture.glow(0.3)", "    line.fade()"]
+  - ["if voice.lifts():", "    ceiling.open()", "    letters.float(up)"]
+  - ["for word in verse:", "    word.find(its_place)"]
+  - ["def hush(x):", "    return x * (1 - 0.6 * x)"]
+  - ["while chord.rings():", "    rows.hum(along)", "    rows.hold(0.5)"]
+  - ["def drift(x, t):", "    step = 0.5 * math.cos(t / 3)", "    return smooth(x + step, 0.0, 1.0)"]
+  - ["with one_light.on() as lamp:", "    lamp.find(face)", "    lamp.stay(with_=it)"]
+  - ["for row in picture:", "    for dot in row:", "        dot.listen(to=voice)", "        dot.answer()"]

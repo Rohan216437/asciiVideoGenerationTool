@@ -1,0 +1,16 @@
+label: Amber terminal
+description: One warm phosphor colour on an old monitor
+charset: " .:-=+*#%@"
+color_mode: mono
+palettes:
+  - {colors: ["#3a1f00", "#ffb000"], accent: "#ffb83d"}
+  - {colors: ["#3a1500", "#ff8a1f"], accent: "#ff9a42"}
+bloom: 0.45
+floor: 0.14
+effects:
+  scanlines: {amount: 0.25}
+  pulse: {amount: 0.26}
+  density: {amount: 0.12}
+shift: {mode: none}
+verbs: machine
+hud_stat: bpm

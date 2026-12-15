@@ -1,0 +1,130 @@
+# ASCII Lyric Studio configuration.
+# Every option is listed here with its default value. Secrets live in .env.
+# Changes made on the Settings page are stored in data/settings.yaml and win over this file.
+
+brand:
+  handle: yourhandle            # your Instagram handle, without the @
+  caption_template: |           # used by "Copy caption"; {title} {artist} {handle} are filled in
+    {title} - {artist}, redrawn in letters.
+    Follow @{handle} for more songs in letters.
+    #ascii #python #lyrics
+
+paths:
+  data_dir: data                # database, work files and finished videos
+
+output:
+  fps: source                   # "source" keeps the video's own frame rate (doubled if below 20), or give a number
+  fallback_fps: 30              # used when the source frame rate is unknown
+  max_fps: 60
+  crf: 18                       # x264 quality, lower is better and bigger
+  preset: veryfast
+  audio_bitrate: 192k
+  render_threads: 0             # 0 = pick automatically
+
+layout:                         # pixels on the 1080x1920 canvas
+  width: 1080
+  height: 1920
+  ascii_height: 1000            # ASCII panel: y 0 to here
+  tab_height: 60                # tab bar with the handle, directly below the ASCII panel
+  background: "#0b0d10"
+  tab_background: "#161a20"
+  border_color: "#2a3038"
+  border_radius: 34
+  border_width: 2
+  hud: true
+  hud_font_size: 22
+  tab_font_size: 25
+  watermark: false              # faint moving @handle inside the ASCII panel
+  watermark_opacity: 0.10
+  watermark_interval: 4.0       # seconds between position changes
+
+ascii:
+  columns: 140
+  fit: cover                    # cover (crop) or contain (letterbox)
+  crop_x: 0.5                   # where the crop sits: 0 = left, 0.5 = centre, 1 = right
+  crop_y: 0.5
+  glyph_aspect: 1.75            # cell height / cell width
+  temporal_smoothing: 0.35      # 0 = off; higher = calmer picture, more trailing
+
+code_panel:
+  font: JetBrainsMono           # file prefix in assets/fonts
+  font_size: 28                 # shrinks automatically (to 22) if a line would not fit
+  line_height: 1.45
+  padding_left: 44
+  line_numbers: false
+  bar_opacity: 0.18
+  bar_ease: 0.12                # seconds the highlight bar takes between lines
+  bar_anchor: 0.35              # how far down the panel the bar sits
+  lyrics_mode: in_code          # in_code, or code_only (no lyrics anywhere)
+  llm_pseudocode: false         # let an LLM write the pseudo-code (needs the llm extra + a key in .env)
+  llm_model: claude-opus-5-5
+
+endcard:
+  enabled: true
+  duration: 3.0                 # counted inside the clip length
+
+clip:
+  min_length: 30
+  max_length: 60
+  target_length: 45             # end card included
+  length_step: 5                # candidate lengths between min and max
+  auto_approve_clip: false      # true = skip the "awaiting clip" pause
+  audio_fade_in: 0.3
+  lead_in: 0.3                  # start this long before the first lyric line
+  weights:
+    chorus: 1.0
+    energy: 0.7
+    vocals: 0.6
+    length: 0.4                 # preference for target_length
+    edge_penalty: 0.6           # starting or ending in the middle of a line
+    gap_penalty: 0.5            # instrumental gaps longer than max_gap
+    word_cut_penalty: 0.4
+  max_gap: 5.0
+
+styles:
+  default: auto                 # a preset name, or auto
+  avoid_last: 5                 # auto: do not reuse presets from the last N videos
+  learn_from_views: false       # auto: favour styles with better average views
+  epsilon: 0.3                  # how often learn_from_views still explores
+  preview_seconds: 2.5
+  preview_scale: 0.4
+
+lyrics:
+  use_lrclib: true
+  lrclib_url: https://lrclib.net
+  user_agent: ascii-lyric-studio/0.1
+  whisper_model: small          # faster-whisper model for songs without lyrics
+  language: ""                  # "" = detect, or a code such as en, hi, es
+
+separate:
+  enabled: true
+  model: htdemucs
+  device: auto                  # auto, cuda, mps or cpu
+
+align:
+  enabled: true
+  model: base                   # stable-ts / whisper model used for word timings
+  device: auto
+  min_word: 0.08                # seconds
+  low_confidence: 0.35          # words below this are flagged
+  lrc_tolerance: 1.5            # seconds a line may drift from its .lrc time
+
+worker:
+  concurrency: 1                # jobs at the same time
+  poll_seconds: 0.7
+
+lifecycle:
+  require_both_links: true      # need YouTube and Instagram links before "published"
+  stale_ready_days: 14          # warn about finished videos older than this
+
+insights:
+  enabled: true
+  young_days: 7                 # younger videos refresh every young_hours, older ones daily
+  young_hours: 3
+  instagram_api_version: v23.0
+  youtube_redirect_uri: http://localhost:8000/api/connections/youtube/callback
+  instagram_redirect_uri: https://localhost:8000/api/connections/instagram/callback
+
+server:
+  host: 127.0.0.1
+  port: 8000

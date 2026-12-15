@@ -1,0 +1,3 @@
+{% for name, value, note in constants %}
+{{ (name ~ " = " ~ value) | note(note) }}
+{% endfor %}

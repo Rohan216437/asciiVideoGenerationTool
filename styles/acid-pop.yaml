@@ -1,0 +1,18 @@
+label: Acid pop
+description: Flat poster colours that rotate with every beat
+charset: " .:oO8@"
+color_mode: palette
+poster: true
+columns: 124
+palettes:
+  - {colors: ["#16062b", "#5a12c9", "#f72585", "#ff8a00", "#00d9c0", "#c8f000", "#fdfcdc"], accent: "#c8f000"}
+  - {colors: ["#04162b", "#0f52d6", "#b517ff", "#ff3d68", "#38e07b", "#ffc400", "#f4fff4"], accent: "#ffc400"}
+cell_fill: 0.20
+effects:
+  pulse: {amount: 0.30}
+  density: {amount: 0.14}
+  shockwave: {amount: 0.6}
+  zoom: {amount: 0.025}
+shift: {mode: hue, hue_per_beat: 7}
+verbs: neon
+hud_stat: hue

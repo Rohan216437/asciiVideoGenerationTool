@@ -1,0 +1,16 @@
+label: Ice
+description: Cold blues with thin, quiet characters
+charset: " .'`,:-~+*xX#"
+color_mode: duotone
+palettes:
+  - {colors: ["#06121f", "#1f5c8f", "#6db9e8", "#d8f3ff"], accent: "#8fdcff"}
+  - {colors: ["#0a0f24", "#3a4fa3", "#8fa6f0", "#e6ecff"], accent: "#a9bbff"}
+weight: Medium
+contrast: 1.1
+bloom: 0.25
+effects:
+  pulse: {amount: 0.18}
+  shockwave: {amount: 0.45, width: 0.03}
+shift: {mode: hue, hue_per_beat: 0.6}
+verbs: tender
+hud_stat: energy

@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ascii-lyric-studio"
+version = "0.1.0"
+description = "Turns a song video into a vertical ASCII-art short with a fake code editor that sings the lyrics."
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "python-multipart>=0.0.9",
+  "sqlmodel>=0.0.22",
+  "pydantic>=2.7",
+  "apscheduler>=3.10,<4",
+  "httpx>=0.27",
+  "pyyaml>=6",
+  "python-dotenv>=1",
+  "cryptography>=42",
+  "jinja2>=3.1",
+  "pygments>=2.17",
+  "pillow>=10.3",
+  "numpy>=1.26",
+  "opencv-python-headless>=4.9",
+  "scipy>=1.11",
+  "librosa>=0.10.2",
+  "soundfile>=0.12",
+  "rapidfuzz>=3.6",
+  "fonttools>=4.50",
+  "anyascii>=0.3.2",
+  "yt-dlp[default]>=2025.1.1",
+]
+
+[project.optional-dependencies]
+# Stem separation, forced alignment and transcription. Everything still runs
+# without these, using simpler (clearly flagged) fallbacks.
+ml = ["torch>=2.2", "torchaudio>=2.2", "demucs>=4.0.1", "stable-ts>=2.17", "faster-whisper>=1.0"]
+llm = ["anthropic>=0.40"]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+asciivid = "asciivid.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["asciivid*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning", "ignore::FutureWarning"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = [".python", ".venv", "frontend", "data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["B008", "E741"]

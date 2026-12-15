@@ -1,0 +1,35 @@
+loops: ["while tape.rolls():", "while signal.holds():", "for row in scanlines:"]
+openers: ["for bit in stream:", "if signal.breaks():", "with static.on():", "if tape.skips():"]
+statements:
+  - "signal.repeat(louder)"
+  - "bits.fall(in_=columns)"
+  - "tape.wobble(0.02)"
+  - "noise.settle(into=face)"
+  - "rows.tear(sideways)"
+  - "memory.fill(voice)"
+  - "cursor.blink(on_=beat)"
+  - "screen.warm(up)"
+  - "zeros.lean(on_=ones)"
+  - "phosphor.glow(longer)"
+  - "stack.push(feeling)"
+  - "clock.tick(with_=snare)"
+  - "static.whisper(back)"
+  - "relay.click(open_)"
+  - "carrier.drift(down)"
+  - "pixels.fall(asleep)"
+  - "ghost.ride(scanline)"
+  - "voltage.sing(low)"
+  - "parity.check(heart)"
+  - "frame.drop(gently)"
+  - "modem.call(home)"
+blocks:
+  - ["for snare in drums:", "    rows.shift(snare.force)", "    rows.snap(back)"]
+  - ["def flicker(i, t):", "    k = math.sin(i * 12.9898 + t)", "    return abs(k * 43758.5453) % 1"]
+  - ["with buffer.open() as tape:", "    tape.rewind(one_bar)", "    tape.play(half_speed)", "    tape.eject()"]
+  - ["for byte in memory:", "    byte.hum(quietly)"]
+  - ["if carrier.lost():", "    noise.bloom()", "    noise.sing(instead)"]
+  - ["def decay(v, t):", "    return v * math.exp(-t * 8)"]
+  - ["while disk.spins():", "    head.seek(refrain)", "    head.read(slowly)"]
+  - ["def hash_row(y):", "    n = math.sin(y * 78.233) * 43758.5", "    return n - math.floor(n)"]
+  - ["with port.listen() as line:", "    line.hear(heartbeat)", "    line.echo(it)"]
+  - ["for line in raster:", "    line.sweep(left, right)", "    line.burn(0.2)", "    line.cool()"]

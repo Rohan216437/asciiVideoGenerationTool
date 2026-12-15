@@ -1,0 +1,273 @@
+"""Runs the stages for one video inside its work folder. Finished stages are cached on disk."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import shutil
+import time
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+from . import align, analyze, audio, clip_pick, codegen, compose, ingest, lyrics, separate
+from .config import Config
+from .data import Analysis, Candidate, SongWords, read_json, write_json
+from .errors import MediaError
+from .media import output_fps
+from .render.codepanel import max_columns
+from .styles import Style
+
+log = logging.getLogger(__name__)
+
+# stage -> (label, share of the progress bar)
+STAGES: dict[str, tuple[str, float]] = {
+    "ingest": ("Getting the video", 0.12),
+    "audio": ("Extracting audio", 0.04),
+    "separate": ("Separating vocals and drums", 0.42),
+    "lyrics": ("Finding lyrics", 0.08),
+    "align": ("Timing every word", 0.24),
+    "analyze": ("Finding beats and sections", 0.08),
+    "clip_pick": ("Choosing the best part", 0.02),
+}
+HEAVY = ("source.*", "download.*", "constant.mp4", "audio.wav", "audio.m4a", "vocals.wav", "drums.wav", "upload.*",
+         "*.part.*", "previews")
+
+StageProgress = Callable[[str, float, str], None]  # stage, overall 0..1, message
+
+
+@dataclass
+class Request:
+    source: str  # URL, or path of an uploaded file
+    is_url: bool
+    title: str = ""
+    artist: str = ""
+    lyrics: str = ""
+
+
+class Project:
+    """One video's work folder."""
+
+    def __init__(self, folder: Path, cfg: Config, request: Request, progress: StageProgress | None = None) -> None:
+        self.dir, self.cfg, self.req = folder, cfg, request
+        self._report = progress or (lambda *_: None)
+        folder.mkdir(parents=True, exist_ok=True)
+
+    # -- cache -----------------------------------------------------------------------------
+
+    def path(self, name: str) -> Path:
+        return self.dir / name
+
+    @property
+    def stages(self) -> dict[str, Any]:
+        p = self.path("stages.json")
+        return read_json(p) if p.exists() else {}
+
+    def _outputs(self, stage: str) -> list[Path]:
+        names = {
+            "ingest": ["media.json"], "audio": ["audio.wav", "audio.m4a", "peaks.json"],
+            "separate": ["vocals.wav", "drums.wav"], "lyrics": ["lyrics.json"], "align": ["words.json"],
+            "analyze": ["analysis.json"], "clip_pick": ["candidates.json"],
+        }[stage]
+        return [self.path(n) for n in names]
+
+    def is_done(self, stage: str) -> bool:
+        if stage == "ingest" and not self.source_file():
+            return False
+        return stage in self.stages and all(p.exists() for p in self._outputs(stage))
+
+    def forget(self, *stages: str) -> None:
+        """Make stages run again next time."""
+        write_json(self.path("stages.json"), {k: v for k, v in self.stages.items() if k not in stages})
+
+    def warnings(self) -> list[str]:
+        return [w for s in self.stages.values() for w in s.get("warnings", [])]
+
+    def source_file(self) -> Path | None:
+        return next((p for p in self.dir.glob("source.*") if p.is_file()), None)
+
+    # -- results -----------------------------------------------------------------------------
+
+    def media(self) -> dict[str, Any]:
+        return read_json(self.path("media.json"))
+
+    def words(self) -> SongWords:
+        return SongWords.from_dict(read_json(self.path("words.json")))
+
+    def analysis(self) -> Analysis:
+        return Analysis.from_dict(read_json(self.path("analysis.json")))
+
+    def candidates(self) -> list[Candidate]:
+        return [Candidate(**c) for c in read_json(self.path("candidates.json"))]
+
+    @property
+    def title(self) -> str:
+        if self.req.title:
+            return self.req.title
+        return (self.media().get("title") if self.path("media.json").exists() else "") or "untitled"
+
+    @property
+    def artist(self) -> str:
+        if self.req.artist:
+            return self.req.artist
+        return (self.media().get("artist") if self.path("media.json").exists() else "") or ""
+
+    # -- stages --------------------------------------------------------------------------------
+
+    def prepare(self) -> list[Candidate]:
+        """Everything up to the clip candidates. Safe to call again after a failure."""
+        base = 0.0
+        for stage, (label, share) in STAGES.items():
+            # stems are only needed to produce the small result files
+            skip = stage == "separate" and all(self.is_done(s) for s in ("lyrics", "align", "analyze"))
+            if not skip and not self.is_done(stage):
+                self._report(stage, base, label)
+                started = time.time()
+
+                def step(p: float, msg: str = "", stage: str = stage, base: float = base, share: float = share,
+                         label: str = label) -> None:
+                    self._report(stage, base + share * min(max(p, 0), 1), msg or label)
+
+                warnings = getattr(self, f"_{stage}")(step) or []
+                seconds = round(time.time() - started, 1)
+                write_json(self.path("stages.json"), self.stages | {stage: {"seconds": seconds, "warnings": warnings}})
+                log.info("%s finished in %.1fs", stage, seconds)
+            base += share
+        self._report("clip_pick", 1.0, "Ready to choose a clip")
+        return self.candidates()
+
+    def restore_media(self) -> None:
+        """Bring back the source and audio after they were cleaned up (for another render)."""
+        for stage in ("ingest", "audio"):
+            if not self.is_done(stage):
+                self._report(stage, 0.02, STAGES[stage][0])
+                getattr(self, f"_{stage}")(lambda p, msg="", s=stage: self._report(s, 0.1 * p, msg))
+                write_json(self.path("stages.json"), {stage: {"seconds": 0, "warnings": []}} | self.stages)
+
+    def _ingest(self, step: Callable[..., None]) -> None:
+        if not self.req.is_url and not Path(self.req.source).exists():
+            raise MediaError("The original upload was deleted after the last render. Upload it again to continue.")
+        got = ingest.ingest(self.req.source, self.dir, self.req.is_url, step)
+        info = got.info
+        write_json(self.path("media.json"), {
+            "width": info.width, "height": info.height, "fps": str(info.fps), "duration": info.duration,
+            "title": got.title, "artist": got.artist,
+        })
+
+    def _audio(self, step: Callable[..., None]) -> None:
+        source = self.source_file()
+        assert source
+        audio.extract(source, self.path("audio.wav"), self.media()["duration"], step)
+        audio.browser_files(self.path("audio.wav"), self.path("audio.m4a"), self.path("peaks.json"))
+
+    def _separate(self, step: Callable[..., None]) -> list[str]:
+        return separate.separate(self.path("audio.wav"), self.path("vocals.wav"), self.path("drums.wav"),
+                                 self.cfg.separate, step)
+
+    def _lyrics(self, step: Callable[..., None]) -> None:
+        found = lyrics.find(self.req.lyrics, self.artist, "" if self.title == "untitled" else self.title,
+                            self.media()["duration"], lambda: self.path("vocals.wav"), self.cfg.lyrics, step)
+        write_json(self.path("lyrics.json"), {
+            "lines": found.lines, "times": found.times, "source": found.source,
+            "words": found.words.to_dict() if found.words else None,
+        })
+
+    def _align(self, step: Callable[..., None]) -> list[str]:
+        d = read_json(self.path("lyrics.json"))
+        known = lyrics.Lyrics(d["lines"], d["times"], d["source"],
+                              SongWords.from_dict(d["words"]) if d["words"] else None)
+        vocals = self.path("vocals.wav")
+        level, hop = audio.loudness(vocals)
+        song, warnings = align.align(known, vocals, level, hop, self.media()["duration"], self.cfg.align,
+                                     self.cfg.lyrics.language, step)
+        write_json(self.path("words.json"), song.to_dict())
+        return warnings
+
+    def _analyze(self, step: Callable[..., None]) -> None:
+        an = analyze.analyze(self.path("audio.wav"), self.path("drums.wav"), self.path("vocals.wav"), step)
+        write_json(self.path("analysis.json"), an.to_dict())
+
+    def _clip_pick(self, step: Callable[..., None]) -> None:
+        found = clip_pick.pick(self.words(), self.analysis(), self.cfg)
+        write_json(self.path("candidates.json"), [asdict(c) for c in found])
+
+    # -- script and render -----------------------------------------------------------------------
+
+    def _script_spec(self, start: float, end: float, style: Style, mode: str) -> codegen.ScriptSpec:
+        m, an, cfg = self.media(), self.analysis(), self.cfg
+        return codegen.ScriptSpec(
+            title=self.title, artist=self.artist, style=style, seed=style.seed, clip=(start, end),
+            lines=compose.clip_lines(self.words(), start, end, cfg.endcard_seconds, mode),
+            crop=compose.crop_box((m["width"], m["height"]), cfg), columns=style.columns or cfg.ascii.columns,
+            tempo=an.tempo, beats=[b - start for b in an.beats if start - 5 < b < end + 5],
+            fps=round(float(self.fps()), 3), endcard=cfg.endcard_seconds,
+            max_cols=max_columns(cfg.code_panel, cfg.layout.width), lyrics_mode=mode,
+        )
+
+    def script(self, start: float, end: float, style: Style, mode: str, save: bool = True) -> str:
+        """The code-panel script. A version edited in the UI is kept until clip, style or words change."""
+        spec = self._script_spec(start, end, style, mode)
+        key = hashlib.sha256(json.dumps(
+            [spec.title, start, end, style.model_dump(), mode, [x.text for x in spec.lines], spec.max_cols],
+            sort_keys=True).encode()).hexdigest()
+        meta, file = self.path("code_panel.json"), self.path("code_panel.py")
+        if meta.exists() and file.exists() and read_json(meta)["key"] == key:
+            return file.read_text("utf-8")
+        if save and self.cfg.code_panel.llm_pseudocode:
+            spec.statements = codegen.llm_statements(spec, self.cfg.code_panel)
+        text = codegen.build_script(spec)
+        if save:
+            file.write_text(text, "utf-8")
+            write_json(meta, {"key": key, "edited": False})
+        return text
+
+    def save_script(self, text: str) -> None:
+        """Keep an edited script for the clip it was generated for."""
+        meta = self.path("code_panel.json")
+        if not meta.exists():
+            raise MediaError("Generate the code panel first, then edit it.")
+        self.path("code_panel.py").write_text(text.replace("\r\n", "\n"), "utf-8")
+        write_json(meta, read_json(meta) | {"edited": True})
+
+    def fps(self) -> Fraction:
+        o = self.cfg.output
+        return output_fps(Fraction(self.media()["fps"]), o.fps, o.fallback_fps, o.max_fps)
+
+    def clip(self, start: float, end: float, style: Style, mode: str, save_script: bool = True) -> compose.Clip:
+        m = self.media()
+        source = self.source_file()
+        if not source:
+            raise MediaError("The source video is no longer on disk.")
+        words, an = self.words(), self.analysis()
+        wav = self.path("audio.wav")
+        return compose.Clip(
+            source=source, source_size=(m["width"], m["height"]), fps=self.fps(),
+            audio=wav if wav.exists() else self.path("audio.m4a"), start=start, end=min(end, an.duration),
+            words=words, analysis=clip_pick.lyric_sections(words, an), style=style,
+            script=self.script(start, end, style, mode, save_script), title=self.title, lyrics_mode=mode,
+        )
+
+    def preview(self, start: float, end: float, style: Style, mode: str, out: Path, seconds: float, scale: float,
+                progress: Callable[..., None] = lambda *_: None) -> None:
+        compose.render(self.clip(start, end, style, mode, False), self.cfg, out, scale, seconds, progress)
+
+    def render(self, start: float, end: float, style: Style, mode: str, out: Path) -> dict[str, Any]:
+        """The final video plus its cover. Cleaning up is a separate step, so a failure keeps the files."""
+        self.restore_media()
+        self._report("codegen", 0.1, "Writing the code panel")
+        clip = self.clip(start, end, style, mode)
+        write_json(self.path("style.json"), style.model_dump())
+        comp = compose.render(clip, self.cfg, out,
+                              progress=lambda p, msg: self._report("render", 0.1 + 0.86 * p, f"Rendering {msg}"))
+        self._report("finalize", 0.97, "Saving the cover")
+        compose.save_cover(out, compose.cover_time(comp), self.path("cover.jpg"))
+        return {"frames": comp.total, "fps": comp.fps, "missing_lyrics": comp.missing}
+
+    def cleanup(self) -> None:
+        """Delete the source, stems, WAV and previews. The small result files stay."""
+        for pattern in HEAVY:
+            for p in self.dir.glob(pattern):
+                shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)

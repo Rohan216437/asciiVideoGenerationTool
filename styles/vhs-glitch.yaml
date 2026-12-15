@@ -1,0 +1,17 @@
+label: VHS glitch
+description: Worn tape, colour fringes and rows that tear on the snare
+charset: " .:-=+*%#@"
+color_mode: full
+saturation: 1.45
+palettes:
+  - {colors: ["#12101c", "#ff3b6b", "#23e0d0", "#f4f1e8"], accent: "#23e0d0"}
+  - {colors: ["#12101c", "#23e0d0", "#ff3b6b", "#f4f1e8"], accent: "#ff5a82"}
+cell_fill: 0.16
+effects:
+  chroma: {amount: 1.0}
+  scanlines: {amount: 0.22}
+  glitch: {amount: 0.9}
+  pulse: {amount: 0.22}
+shift: {mode: none}
+verbs: machine
+hud_stat: onset

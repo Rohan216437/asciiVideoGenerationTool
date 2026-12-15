@@ -1,0 +1,15 @@
+label: Sunset duotone
+description: Plum shadows and peach light, slow and warm
+charset: " .,:;i1tfLCG08@"
+color_mode: duotone
+palettes:
+  - {colors: ["#2a0f3a", "#8c2f5f", "#f0653f", "#ffb87a", "#ffe0cc"], accent: "#ff9a4d"}
+  - {colors: ["#1c1440", "#5d3a8e", "#e0567c", "#ff9f8a", "#ffe0da"], accent: "#ff7d8f"}
+bloom: 0.22
+effects:
+  pulse: {amount: 0.20}
+  zoom: {amount: 0.015}
+  shockwave: {amount: 0.35, width: 0.08}
+shift: {mode: hue, hue_per_beat: 0.8}
+verbs: tender
+hud_stat: hue

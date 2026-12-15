@@ -1,0 +1,35 @@
+loops: ["while neon.hums():", "while the_night.lasts():", "for flash in strobe:"]
+openers: ["for beat in floor:", "if bass.drops():", "with smoke.machine():", "if lights.flicker():"]
+statements:
+  - "neon.swell(pink, blue)"
+  - "crowd.move(as_=one)"
+  - "signs.flicker(twice)"
+  - "colour.chase(colour)"
+  - "bass.ripple(outwards)"
+  - "glow.spill(over=edges)"
+  - "hands.rise(with_=synth)"
+  - "streets.shine(wet)"
+  - "lasers.draw(faces)"
+  - "dark.step(back)"
+  - "pulse.run(through=letters)"
+  - "mirror.split(light)"
+  - "night.pour(in_)"
+  - "rain.reflect(signs)"
+  - "city.blur(past)"
+  - "speaker.shake(dust)"
+  - "taxi.glow(yellow)"
+  - "chrome.catch(light)"
+  - "feet.find(the_one)"
+  - "midnight.turn(violet)"
+  - "laser.cut(fog)"
+blocks:
+  - ["for kick in drums:", "    ring.grow(kick.force)", "    ring.fade(0.12)"]
+  - ["def ripple(x, y, t):", "    r = math.hypot(x - 0.5, y - 0.5)", "    wave = math.sin(r * 40 - t * TAU)", "    return smooth(wave, 0.2, 1.0)"]
+  - ["with synth.rising() as tone:", "    tone.lift(every=letter)", "    tone.burst()", "    confetti.fall()"]
+  - ["for car in street:", "    car.streak(red)"]
+  - ["if crowd.jumps():", "    floor.answer(bass)", "    floor.shine()"]
+  - ["def strobe(t):", "    on = math.sin(t * TAU * 2) > 0", "    return 1.0 if on else 0.2"]
+  - ["while sign.buzzes():", "    sign.paint(rain)", "    rain.run(pink)"]
+  - ["def glow(x, t):", "    return x + 0.3 * math.sin(t * 6)"]
+  - ["with last_train.leaving() as city:", "    city.smear(sideways)", "    city.sparkle()"]
+  - ["for window in tower:", "    window.light(up)", "    window.match(snare)", "    window.sleep()"]

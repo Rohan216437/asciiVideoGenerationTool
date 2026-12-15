@@ -1,0 +1,13 @@
+.venv
+.python
+.git
+.env
+data
+**/__pycache__
+**/.DS_Store
+*.egg-info
+.pytest_cache
+.ruff_cache
+frontend/node_modules
+frontend/dist
+tests

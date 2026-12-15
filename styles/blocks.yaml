@@ -1,0 +1,16 @@
+label: Blocks
+description: Chunky shaded blocks in eight arcade colours
+charset: " ░▒▓█"
+color_mode: palette
+columns: 108
+palettes:
+  - {colors: ["#1a1c2c", "#5d275d", "#b13e53", "#ef7d57", "#ffcd75", "#38b764", "#3b5dc9", "#41a6f6", "#f4f4f4"], accent: "#ffcd75"}
+  - {colors: ["#10142c", "#2b3a7a", "#7a3fb0", "#e0559a", "#ff9f6b", "#2fb8a0", "#4a5fd9", "#5cc4ff", "#f6f2ff"], accent: "#ff7ab8"}
+cell_fill: 0.22
+effects:
+  pulse: {amount: 0.26}
+  density: {amount: 0.16}
+  shockwave: {amount: 0.5}
+shift: {mode: cycle, every_downbeats: 4}
+verbs: machine
+hud_stat: beat
