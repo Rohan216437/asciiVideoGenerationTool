@@ -1,6 +1,7 @@
 label: Dense classic
 description: The long traditional ramp in the video's own colours
 charset: " .'`^,:;Il!i><~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$"
+strokes: 0.5
 color_mode: full
 saturation: 1.25
 palettes:

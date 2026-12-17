@@ -1,6 +1,7 @@
 label: VHS glitch
 description: Worn tape, colour fringes and rows that tear on the snare
 charset: " .:-=+*%#@"
+strokes: 0.5
 color_mode: full
 saturation: 1.45
 palettes:

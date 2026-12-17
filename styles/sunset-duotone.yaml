@@ -1,6 +1,7 @@
 label: Sunset duotone
 description: Plum shadows and peach light, slow and warm
 charset: " .,:;i1tfLCG08@"
+strokes: 0.5
 color_mode: duotone
 palettes:
   - {colors: ["#2a0f3a", "#8c2f5f", "#f0653f", "#ffb87a", "#ffe0cc"], accent: "#ff9a4d"}

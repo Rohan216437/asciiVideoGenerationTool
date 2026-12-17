@@ -1,6 +1,7 @@
 label: Amber terminal
 description: One warm phosphor colour on an old monitor
 charset: " .:-=+*#%@"
+strokes: 0.5
 color_mode: mono
 palettes:
   - {colors: ["#3a1f00", "#ffb000"], accent: "#ffb83d"}

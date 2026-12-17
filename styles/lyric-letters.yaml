@@ -1,18 +1,18 @@
 label: Lyric letters
-description: The picture is drawn with the letters of the song's own lyrics
+description: The picture is drawn with the letters of the song's own lyrics, in the video's own colours
 charset: "{letters}"
 sort_charset: true
 jitter: 0.22
-color_mode: full
-saturation: 1.3
+color_mode: source
+background: "#000000"
 palettes:
   - {colors: ["#0b0d10", "#ff9ecb", "#fff0f7"], accent: "#ff9ecb"}
   - {colors: ["#0b0d10", "#b9a2ff", "#f4f0ff"], accent: "#bda8ff"}
-cell_fill: 0.15
+cell_fill: 0.45
 effects:
   pulse: {amount: 0.24}
   density: {amount: 0.12}
   shockwave: {amount: 0.4}
-shift: {mode: hue, hue_per_beat: 1.5}
+shift: {mode: none}
 verbs: tender
 hud_stat: beat

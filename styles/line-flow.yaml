@@ -1,0 +1,22 @@
+label: Line flow
+description: Strokes such as | / \ and - that follow the lines of the picture
+charset: " .:-=+*#%@"
+strokes: 1.0
+color_mode: full
+saturation: 1.8
+columns: 150
+background: "#050507"
+palettes:
+  - {colors: ["#050507", "#a98bff", "#f4f0ff"], accent: "#b9a2ff"}
+  - {colors: ["#050507", "#ff9a5c", "#fff3e8"], accent: "#ffad7a"}
+floor: 0.04
+gamma: 0.8
+cell_fill: 0.05
+bloom: 0.25
+effects:
+  pulse: {amount: 0.22}
+  shockwave: {amount: 0.4}
+  zoom: {amount: 0.015}
+shift: {mode: hue, hue_per_beat: 1.5}
+verbs: neon
+hud_stat: beat

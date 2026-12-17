@@ -1,6 +1,7 @@
 label: Mono paper
 description: Black ink typed on warm paper
 charset: " .,:;-+=xoahkbdpqwm#%@"
+strokes: 0.5
 color_mode: mono
 paper: true
 background: "#ebe4d6"

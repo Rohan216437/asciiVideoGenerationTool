@@ -1,6 +1,7 @@
 label: Neon pink and blue
 description: Two-tone club lights that trade places on the downbeat
 charset: " .:-=+*#%@"
+strokes: 0.5
 color_mode: duotone
 palettes:
   - {colors: ["#140a3c", "#2b4bff", "#b23cff", "#ff4fa3", "#ffd9ec"], accent: "#ff5fae"}

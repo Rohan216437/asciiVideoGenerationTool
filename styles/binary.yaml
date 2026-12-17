@@ -1,18 +1,18 @@
 label: Binary
-description: Only zeros and ones, the picture is all in the colour
+description: Only zeros and ones, in the video's own colours
 charset: " 01"
 jitter: 0.95
-color_mode: full
-saturation: 1.35
+color_mode: source
+background: "#000000"
 floor: 0.14
 palettes:
   - {colors: ["#0b0d10", "#5c9dff", "#e8f0ff"], accent: "#7fb2ff"}
   - {colors: ["#0b0d10", "#ffb35c", "#fff3e0"], accent: "#ffbf70"}
-cell_fill: 0.18
+cell_fill: 0.45
 effects:
   pulse: {amount: 0.28}
   shockwave: {amount: 0.5}
-  glitch: {amount: 0.3}
-shift: {mode: hue, hue_per_beat: 3}
+  glitch: {amount: 0.3, fringe: 0}
+shift: {mode: none}
 verbs: machine
 hud_stat: onset

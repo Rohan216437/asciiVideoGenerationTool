@@ -1,6 +1,7 @@
 label: Ice
 description: Cold blues with thin, quiet characters
 charset: " .'`,:-~+*xX#"
+strokes: 0.5
 color_mode: duotone
 palettes:
   - {colors: ["#06121f", "#1f5c8f", "#6db9e8", "#d8f3ff"], accent: "#8fdcff"}
