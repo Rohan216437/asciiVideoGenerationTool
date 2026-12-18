@@ -20,11 +20,13 @@ from .config import Config
 from .data import Analysis, Line, SongWords
 from .errors import MediaError
 from .frame import Frame
-from .media import Progress, _tail, quiet, run_ffmpeg, tool
+from .media import Progress, _tail, color_filters, quiet, run_ffmpeg, tool
+from .objects import Found
 from .render.ascii import AsciiRenderer, Cells
 from .render.codepanel import CodePanel
 from .render.endcard import EndCard
-from .render.hud import Hud, TabBar, Window
+from .render.hud import SAFE_BOTTOM, SAFE_TOP, HandleTag, Hud, TabBar, Window
+from .render.scene import RAMPS, Scene
 from .styles import Style
 
 log = logging.getLogger(__name__)
@@ -34,7 +36,7 @@ log = logging.getLogger(__name__)
 class Clip:
     """Everything a render needs. The script text is the single source for the code panel."""
 
-    source: Path
+    source: Path | None  # None: a generated object instead of a video
     source_size: tuple[int, int]
     fps: Fraction
     audio: Path | None
@@ -46,10 +48,23 @@ class Clip:
     script: str
     title: str
     lyrics_mode: str = "in_code"
+    video_start: float | None = None  # the song is not the video's own: show the video from here, looping
+    tag: tuple[float, float] | None = None  # where the handle sits, 0..1 each way; None = its usual place
+    object: Found | None = None
+    show_tag: bool = True  # off in previews for the web page, which draws a movable one itself
 
     @property
     def length(self) -> float:
         return self.end - self.start
+
+
+def canvas(cfg: Config, mode: str) -> Config:
+    """The config with the layout for a lyrics mode: "full_ascii" gives the whole screen to the picture."""
+    if mode != "full_ascii":
+        return cfg
+    cfg = cfg.model_copy(deep=True)
+    cfg.layout.ascii_height, cfg.layout.tab_height = cfg.layout.height, 0
+    return cfg
 
 
 def crop_box(size: tuple[int, int], cfg: Config) -> tuple[int, int, int, int]:
@@ -74,6 +89,7 @@ class Composer:
     """Renders single frames. `cells` must be called in order; `paint` may run in any thread."""
 
     def __init__(self, clip: Clip, cfg: Config, scale: float = 1.0, frames: int | None = None) -> None:
+        cfg = canvas(cfg, clip.lyrics_mode)
         self.clip, self.cfg = clip, cfg
         self.L = layout.build(cfg, scale)
         self.fps = float(clip.fps)
@@ -82,6 +98,25 @@ class Composer:
         end = cfg.endcard_seconds
         self.env = envelopes.build(clip.analysis, clip.start, self.fps, self.total)
         self.track = envelopes.palette_track(clip.style, self.env)
+
+        letters = "".join(w.text for w in clip.words.words())
+        extra = "".join(dict.fromkeys("".join(RAMPS.values()) + clip.object.caption.upper())) if clip.object else ""
+        self.ascii = AsciiRenderer(
+            clip.style, self.L.W, self.L.ascii_h, cfg.ascii.columns, cfg.ascii.glyph_aspect,
+            cfg.ascii.temporal_smoothing, letters, extra,
+        )
+        self.endcard = EndCard(self.ascii, cfg.brand.handle, clip.length - end, end) if end else None
+        self.scene = self._scene(end) if clip.object else None
+        self.hud = Hud(cfg, self.L, clip.style, clip.title, clip.analysis.tempo,
+                       self.scene.stats(0) if self.scene else "")
+        self.tag = None
+        if clip.show_tag and (clip.tag or cfg.layout.hud):
+            self.tag = HandleTag(cfg, self.L, clip.tag, clip.length - end if clip.tag and end else None)
+        self.window = Window(cfg, self.L)
+        self.missing: list[str] = []
+        self.full = clip.lyrics_mode == "full_ascii"
+        if self.full:
+            return
 
         lyrics = clip_lines(clip.words, clip.start, clip.end, end, clip.lyrics_mode)
         lines = script.parse(clip.script)
@@ -92,18 +127,21 @@ class Composer:
             lines, rows, self.env.beat_times, clip.analysis.tempo, clip.length, end,
             script.lyric_function_range(lines)[0], cfg.code_panel.bar_ease,
         )
-        letters = "".join(w.text for w in clip.words.words())
-        self.ascii = AsciiRenderer(
-            clip.style, self.L.W, self.L.ascii_h, cfg.ascii.columns, cfg.ascii.glyph_aspect,
-            cfg.ascii.temporal_smoothing, letters,
-        )
-        self.endcard = EndCard(self.ascii, cfg.brand.handle, clip.length - end, end) if end else None
-        self.hud = Hud(cfg, self.L, clip.style, clip.title, clip.analysis.tempo)
-        self.tab = TabBar(cfg, self.L, clip.title, self.fps)
+        self.tab = TabBar(cfg, self.L, clip.object.label if clip.object else clip.title, self.fps)
         self.code = CodePanel(
             cfg.code_panel, self.L, clip.style, lines, rows, self.timeline, self.fps, self.frames, cfg.brand.handle,
         )
-        self.window = Window(cfg, self.L)
+
+    def _scene(self, endcard: float) -> Scene:
+        """The object, between the top of the picture and the HUD. A short preview shows the whole build, faster."""
+        assert self.clip.object
+        g, full = self.ascii.grid, self.clip.lyrics_mode == "full_ascii"
+        seconds = self.frames / self.fps if self.frames < self.total else self.clip.length - endcard
+        cell = self.L.ascii_h / g.rows
+        top, bottom = (self.L.px(v) for v in ((SAFE_TOP, SAFE_BOTTOM) if full else (54, HandleTag.PAD)))
+        low = self.L.ascii_h - bottom - self.L.px(4 * HandleTag.LINE * self.cfg.layout.hud_font_size)
+        return Scene(self.clip.object, g.cols, g.rows, g.aspect, seconds, self.env.beat_times,
+                     self.clip.analysis.tempo, self.clip.style.seed, round(top / cell), round(low / cell) - 2)
 
     def frame(self, i: int) -> Frame:
         e, p = self.env, self.track
@@ -113,21 +151,25 @@ class Composer:
             float(p.hue[i]), float(p.hue_stat[i]),
         )
 
-    def cells(self, src: np.ndarray, f: Frame) -> Cells:
-        cells = self.ascii.to_cells(src, f)
+    def cells(self, src: np.ndarray | None, f: Frame) -> Cells:
+        cells = self.ascii.scene_cells(self.scene, f) if self.scene else self.ascii.to_cells(src, f)
         return self.endcard.apply(cells, f) if self.endcard else cells
 
     def paint(self, cells: Cells, f: Frame) -> np.ndarray:
         L = self.L
         out = np.empty((L.H, L.W, 3), np.uint8)
-        out[: L.ascii_h] = self.hud.draw(self.ascii.compose(cells), f, cells.letters())
-        out[L.ascii_h : L.code_y] = self.tab.render(f, bool(self.endcard and self.endcard.active(f.t)))
-        out[L.code_y :] = self.code.render(f)
+        out[: L.ascii_h] = self.hud.draw(
+            self.ascii.compose(cells), f, cells.letters(), self.scene.stats(f.t) if self.scene else "")
+        if not self.full:
+            out[L.ascii_h : L.code_y] = self.tab.render(f, bool(self.endcard and self.endcard.active(f.t)))
+            out[L.code_y :] = self.code.render(f)
+        if self.tag:
+            self.tag.draw(out, f)
         self.window.apply(out)
         return out
 
 
-def _decoder_args(clip: Clip, cfg: Config, size: tuple[int, int], seconds: float) -> list[str]:
+def _decoder_args(clip: Clip, cfg: Config, size: tuple[int, int], start: float, seconds: float) -> list[str]:
     w, h = size
     x0, y0, x1, y1 = crop_box(clip.source_size, cfg)
     vf = [f"fps={clip.fps}"]
@@ -139,36 +181,56 @@ def _decoder_args(clip: Clip, cfg: Config, size: tuple[int, int], seconds: float
         vf += [f"scale={iw}:{ih}:flags=area", f"pad={w}:{h}:{(w - iw) // 2}:{(h - ih) // 2}:black"]
     else:
         vf += [f"crop={x1 - x0}:{y1 - y0}:{x0}:{y0}", f"scale={w}:{h}:flags=area"]
+    vf += color_filters(clip.source)  # last, when the picture is small
     return [
-        tool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{clip.start:.4f}",
+        tool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{start:.4f}",
         "-t", f"{seconds + 0.5:.4f}", "-i", str(clip.source), "-an", "-sn", "-vf", ",".join(vf),
         "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
     ]
 
 
-def read_frames(clip: Clip, cfg: Config, size: tuple[int, int], count: int) -> Iterator[np.ndarray]:
-    """Exactly `count` source frames; the last one repeats if the picture ends before the song."""
+def _decode(clip: Clip, cfg: Config, size: tuple[int, int], start: float, count: int) -> Iterator[np.ndarray]:
+    """Up to `count` source frames from `start`, fewer if the video ends before that."""
     w, h = size
     n = w * h * 3
     with tempfile.TemporaryFile() as err:
-        p = subprocess.Popen(_decoder_args(clip, cfg, size, count / float(clip.fps)), stdout=subprocess.PIPE,
+        p = subprocess.Popen(_decoder_args(clip, cfg, size, start, count / float(clip.fps)), stdout=subprocess.PIPE,
                              stderr=err, bufsize=n * 4)
         assert p.stdout
-        last = None
         try:
-            for _ in range(count):
+            for i in range(count):
                 buf = p.stdout.read(n)
-                if len(buf) == n:
-                    last = np.frombuffer(buf, np.uint8).reshape(h, w, 3)
-                elif last is None:
-                    err.seek(0)
-                    why = _tail(err.read().decode(errors="replace"), 2)
-                    raise MediaError(f"No picture at this point of the video. {why}")
-                yield last
+                if len(buf) < n:
+                    if i == 0:
+                        err.seek(0)
+                        why = _tail(err.read().decode(errors="replace"), 2)
+                        raise MediaError(f"No picture at this point of the video. {why}")
+                    return
+                yield np.frombuffer(buf, np.uint8).reshape(h, w, 3)
         finally:
             p.stdout.close()
             p.kill()
             p.wait()
+
+
+def read_frames(clip: Clip, cfg: Config, size: tuple[int, int], count: int) -> Iterator[np.ndarray]:
+    """Exactly `count` source frames. If the picture ends before the song, the last frame stays; a video that was
+    combined with another song starts over instead."""
+    loop = clip.video_start is not None
+    at = clip.start if clip.video_start is None else clip.video_start
+    while count:
+        last = None
+        try:
+            for last in _decode(clip, cfg, size, at, count):
+                count -= 1
+                yield last
+        except MediaError:  # a start right at the end of the video has no frame left
+            if not loop or not at:
+                raise
+        if not loop:
+            yield from [last] * count
+            return
+        at = 0.0
 
 
 def _encoder_args(clip: Clip, cfg: Config, comp: Composer, seconds: float, out: Path, quick: bool) -> list[str]:
@@ -209,7 +271,7 @@ def render(
         enc = subprocess.Popen(args, stdin=subprocess.PIPE, stderr=err)
         assert enc.stdin
         pending: deque[Future[np.ndarray]] = deque()
-        frames = read_frames(clip, cfg, comp.ascii.source_size, n)
+        frames = read_frames(clip, comp.cfg, comp.ascii.source_size, n) if clip.source else (None for _ in range(n))
         try:
             done = 0
 
@@ -248,7 +310,8 @@ def cover_time(comp: Composer) -> float:
     """A good still: loud, right after a beat, with the clip well under way and no end card."""
     e = comp.env
     stop = comp.clip.length - comp.cfg.endcard_seconds
-    ok = (e.times > min(3.0, stop * 0.3)) & (e.times < stop - 0.5) & (e.glitch == 0)
+    first = min(comp.scene.done + 1, stop * 0.9) if comp.scene else min(3.0, stop * 0.3)
+    ok = (e.times > first) & (e.times < stop - 0.5) & (e.glitch == 0)
     if not ok.any():
         return stop / 2
     score = np.where(ok, e.energy + 0.5 * e.downbeat + 0.25 * e.beat, -1)

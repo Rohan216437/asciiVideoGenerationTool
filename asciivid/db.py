@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import JSON, Column, DateTime, Engine, Index, event
+from sqlalchemy.exc import OperationalError
 from sqlmodel import Field, Session, SQLModel, create_engine
 
 from .config import get_config
@@ -33,6 +34,11 @@ class Video(SQLModel, table=True):
 
     source: str = ""
     is_url: bool = False
+    song_source: str = ""  # a song that replaces the video's own sound: URL or uploaded file
+    song_is_url: bool = False
+    object_text: str = ""  # a generated object instead of a video; `source` is then only heard
+    object_image: str = ""  # file name inside the work folder; wins over the text
+    object_caption: str = ""
     lyrics_text: str = ""
     lyrics_source: str = ""
     duration: float = 0
@@ -46,6 +52,9 @@ class Video(SQLModel, table=True):
     clip_end: float | None = None
     clip_type: str = ""
     clip_reason: str = ""
+    video_start: float = 0  # where the picture begins when the song is a separate one
+    tag_x: float | None = None  # where the handle sits, 0..1 of the free room; None = its usual place
+    tag_y: float | None = None
     lyrics_mode: str = "in_code"
 
     output: str = ""  # file name inside data/videos; empty once deleted
@@ -61,6 +70,14 @@ class Video(SQLModel, table=True):
     instagram_id: str = ""
     insights_error: str = ""
     insights_at: datetime | None = Field(default=None, sa_type=DateTime)
+
+    @property
+    def has_object(self) -> bool:
+        return bool(self.object_text or self.object_image)
+
+    @property
+    def tag(self) -> tuple[float, float] | None:
+        return None if self.tag_x is None or self.tag_y is None else (self.tag_x, self.tag_y)
 
 
 class Job(SQLModel, table=True):
@@ -130,7 +147,30 @@ def _engine(path: str) -> Engine:
         conn.execute("PRAGMA synchronous=NORMAL")
 
     SQLModel.metadata.create_all(e)
+    _add_missing_columns(e)
     return e
+
+
+def _add_missing_columns(e: Engine) -> None:
+    """Bring a database from an earlier version up to date. create_all only ever adds whole tables."""
+    with e.begin() as conn:
+        for table in SQLModel.metadata.sorted_tables:
+            have = {row[1] for row in conn.exec_driver_sql(f'PRAGMA table_info("{table.name}")')}
+            for c in table.columns:
+                if c.name in have:
+                    continue
+                kind = c.type.compile(e.dialect)
+                default = c.default.arg if c.default is not None and c.default.is_scalar else None
+                extra = "" if default is None else f" NOT NULL DEFAULT {_literal(default)}"
+                try:
+                    conn.exec_driver_sql(f'ALTER TABLE "{table.name}" ADD COLUMN "{c.name}" {kind}{extra}')
+                except OperationalError as err:  # web server and worker start together: the other one was first
+                    if "duplicate column" not in str(err):
+                        raise
+
+
+def _literal(v: Any) -> str:
+    return "'" + v.replace("'", "''") + "'" if isinstance(v, str) else str(int(v) if isinstance(v, bool) else v)
 
 
 def engine() -> Engine:

@@ -12,9 +12,10 @@ import sys
 import time
 from datetime import date
 from pathlib import Path
+from typing import get_args
 
 from . import styles
-from .config import ROOT, get_config
+from .config import ROOT, LyricsMode, get_config
 from .errors import StudioError
 
 
@@ -31,6 +32,9 @@ _progress.last = None  # type: ignore[attr-defined]
 
 def cmd_render(a: argparse.Namespace) -> None:
     from .clip_pick import classify
+    from .ingest import split_title
+    from .jobs import OBJECT_STYLE
+    from .objects import Wanted, save_image
     from .pipeline import Project, Request
     from .text import dashed, output_name
 
@@ -38,19 +42,49 @@ def cmd_render(a: argparse.Namespace) -> None:
     if a.handle:
         cfg.brand.handle = a.handle
     is_url = a.source.startswith(("http://", "https://"))
-    work = Path(a.work) if a.work else cfg.data / "cli" / (dashed(a.source)[-50:] or "job")
+    folder = dashed(a.source)[-50:] or "job"
+    if a.song:  # the same video with another song is another job
+        folder += "-with-" + dashed(a.song.rstrip("/").rsplit("/", 1)[-1])
+    wants_object = bool(a.object or a.object_image)
+    if wants_object:
+        if a.song:
+            raise StudioError("With --object there is only one song: give it as the source.")
+        folder += "-as-" + dashed(a.object or Path(a.object_image).stem)
+    work = Path(a.work) if a.work else cfg.data / "cli" / folder
     source = a.source
     if not is_url:  # work on a copy: ingest moves its input
         original = Path(a.source).expanduser().resolve()
         if not original.is_file():
             raise StudioError(f"No such file: {original}")
         work.mkdir(parents=True, exist_ok=True)
-        copy = work / f"upload{original.suffix}"
-        if not any(work.glob("source.*")):
+        copy = work / f"{'song-upload' if wants_object else 'upload'}{original.suffix}"
+        if not (work / "song.mka").exists() if wants_object else not any(work.glob("source.*")):
             shutil.copyfile(original, copy)
         source = str(copy)
+    song, song_is_url = a.song or "", (a.song or "").startswith(("http://", "https://"))
+    title, artist = a.title, a.artist
+    if song and not song_is_url:
+        original = Path(song).expanduser().resolve()
+        if not original.is_file():
+            raise StudioError(f"No such file: {original}")
+        work.mkdir(parents=True, exist_ok=True)
+        song = str(work / f"song-upload{original.suffix}")
+        if not (work / "song.mka").exists():
+            shutil.copyfile(original, song)
+        if not title:
+            found, title = split_title(original.stem.replace("_", " "))
+            artist = artist or found
     text = Path(a.lyrics).expanduser().read_text("utf-8") if a.lyrics else ""
-    project = Project(work, cfg, Request(source, is_url, a.title, a.artist, text), _progress)
+    request = Request(source, is_url, title, artist, text, song, song_is_url)
+    if wants_object:
+        image = None
+        if a.object_image:
+            work.mkdir(parents=True, exist_ok=True)
+            image = work / "object.png"
+            save_image(Path(a.object_image).expanduser(), image)
+        request = Request("", False, title, artist, text, source, is_url,
+                          Wanted(a.object or "", image, a.caption or ""))
+    project = Project(work, cfg, request, _progress)
     candidates = project.prepare()
     print()
     for w in project.warnings():
@@ -63,18 +97,22 @@ def cmd_render(a: argparse.Namespace) -> None:
     else:
         best = candidates[min(a.pick, len(candidates)) - 1]
         start, end = best.start, best.end
-    name = a.style if a.style != "auto" else styles.choose(cfg.styles, [])[0]
+    auto = OBJECT_STYLE if wants_object else styles.choose(cfg.styles, [], exclude=[OBJECT_STYLE])[0]
+    name = a.style if a.style != "auto" else auto
     seed = a.seed if a.seed is not None else random.randrange(1 << 30)
     style = styles.resolve(name, seed)
+    if a.tag and not all(0 <= v <= 1 for v in a.tag):
+        raise StudioError("--tag needs two numbers from 0 to 1, for example --tag 0.5 0.1")
+    tag = (a.tag[0], a.tag[1]) if a.tag else None
     mode = a.lyrics_mode or cfg.code_panel.lyrics_mode
     out = Path(a.out) if a.out else cfg.data / "videos" / output_name(project.artist, project.title, name, date.today())
     kind = classify(project.words(), project.analysis(), cfg, start, end).reason
     print(f"  Rendering {start:.1f}s to {end:.1f}s ({kind}) in style {name}, seed {seed}")
     began = time.time()
     if a.preview:
-        project.preview(start, end, style, mode, out, 5, 0.5)
+        project.preview(start, end, style, mode, out, 5, 0.5, video_start=a.video_start, tag=tag)
     else:
-        info = project.render(start, end, style, mode, out)
+        info = project.render(start, end, style, mode, out, a.video_start, tag)
         print(f"\n  {info['frames']} frames in {time.time() - began:.1f}s")
         shutil.copyfile(project.path("cover.jpg"), out.with_suffix(".jpg"))
         if not a.keep:
@@ -178,6 +216,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("render", help="make a video from a file or link")
     r.add_argument("source", help="video file or URL")
+    r.add_argument("--song", help="audio file, video file or URL to use instead of the video's own sound")
+    r.add_argument("--object", help="draw this instead of the video, for example \"christmas tree\"")
+    r.add_argument("--object-image", help="image file of the thing to draw instead of the video")
+    r.add_argument("--caption", help="with --object: the line below it")
+    r.add_argument("--video-start", type=float, default=0, help="with --song: where in the video the picture begins")
     r.add_argument("--lyrics", help="text or .lrc file")
     r.add_argument("--title", default="")
     r.add_argument("--artist", default="")
@@ -187,7 +230,10 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--pick", type=int, default=1, help="which suggested clip to use (1-3)")
     r.add_argument("--start", type=float, help="clip start in seconds, instead of a suggestion")
     r.add_argument("--length", type=float)
-    r.add_argument("--lyrics-mode", choices=["in_code", "code_only"])
+    r.add_argument("--lyrics-mode", choices=get_args(LyricsMode),
+                   help="in_code, code_only (no lyrics) or full_ascii (the picture fills the screen)")
+    r.add_argument("--tag", type=float, nargs=2, metavar=("X", "Y"),
+                   help="where your handle sits: 0 0 = top left, 1 1 = bottom right")
     r.add_argument("--preview", action="store_true", help="only a quick 5 second preview")
     r.add_argument("--out")
     r.add_argument("--work", help="work folder (finished stages in it are reused)")

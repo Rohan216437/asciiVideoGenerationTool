@@ -25,6 +25,7 @@ COPY asciivid ./asciivid
 RUN pip install -e ".[ml,llm]"
 COPY assets ./assets
 COPY styles ./styles
+COPY objects ./objects
 COPY templates ./templates
 COPY config.yaml ./
 COPY --from=web /app/frontend/dist ./frontend/dist

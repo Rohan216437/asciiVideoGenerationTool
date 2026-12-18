@@ -7,6 +7,9 @@ Turns a song video into a 30 to 60 second vertical short (1080x1920):
 - **bottom:** a fake code editor. The lyrics are comments in the code and light up word by word as they are sung
 - **end:** a short "follow @you" card
 
+Or leave the code out and let the picture fill the whole screen. The song can be the video's own or a different one.
+The picture can also be a **generated object**, such as a Christmas tree that is built step by step while the song plays.
+
 You upload the result to YouTube and Instagram yourself, paste the two links into the app, and it deletes the local
 file and collects the numbers.
 
@@ -56,15 +59,49 @@ Open <http://localhost:8000>. This starts the web server and the worker. To run 
 
 **First, set your Instagram handle** on the Settings page (or `brand.handle` in `config.yaml`).
 
-1. **New video:** upload a file or paste a link. Lyrics are optional: without them the app asks LRCLIB, then transcribes
-   the vocals.
+1. **New video:** upload a file or paste a link. For another song, choose "A different song" and give a second file or
+   link. Then choose the layout: lyrics as code, or full-screen ASCII. Lyrics are optional: without them the app asks
+   LRCLIB, then transcribes the vocals.
 2. **Pick a clip:** choose one of three suggested parts or drag your own, compare styles, preview 5 seconds, fix words
-   or code if needed.
+   or code if needed. The X and Y sliders under the preview put your username anywhere on the screen. If song, lyrics
+   and video do not fit together, see [Matching song, lyrics and video](#matching-song-lyrics-and-video).
 3. **Render**, download, and upload it to YouTube and Instagram.
 4. **Paste both links.** After you confirm, the local mp4 is deleted and the page switches to the platform players.
 
 After a render the source video and stems are deleted. Changing a finished video downloads a link again, or asks for
-your original file once more. Word timings are kept either way.
+your original file once more. Word timings are kept either way, and a separate song stays until you publish.
+
+### A generated object instead of a video
+
+On **New video**, choose "A generated object", say what to draw, and give the song: a file or the link of its video. Only
+the sound and the lyrics are used from it.
+
+- **Christmas tree, snowman, rocket:** real 3D, built part by part and turning all the way around.
+- **About a thousand other things by name** (guitar, butterfly, car, pizza), in English. They come from the Noto emoji font
+  and appear as outline, shape, then colours. Everything works offline.
+- **Your own image:** it is cut out from its background and built up the same way. A plain background or a transparent
+  png works best.
+
+The text below the object is optional. The object is finished after about 70 % of the clip. In the next step you can
+draw something else without analysing the song again; previews build it faster, so that you see all of it.
+The style "Starlight" is made for objects, but every style works.
+
+**Add your own 3D object:** copy a file in [`objects/`](objects). Each step has a way to `build` (grow, draw, pop or drop),
+a `share` of the time, and parts made of simple shapes. It shows up after a restart.
+
+### Matching song, lyrics and video
+
+The song never moves; lyrics and video are placed against it. "Play together" plays the song with the video and the
+current line, also at half speed. Below it is a timeline with the beats, a curve that rises where somebody sings, the
+lyrics, and the shots of the video.
+
+- **Lyrics:** drag a line or a single word. Or choose "Tap the words" and press space on every word as you hear it. If
+  everything is early or late by the same amount, move all lyrics at once. Save before you render.
+- **Video** (only with a different song): drag it, or set where it starts. "Match cuts to the beat" moves it by at most
+  half a beat, so that as many cuts as possible land on one. A video that is too short starts over.
+
+Bluetooth headphones play late, so use a cable or speakers for tapping. Lip movements of another song cannot be
+matched; only the cuts and the moment can.
 
 ### Docker
 
@@ -82,6 +119,9 @@ restart.
 asciivid render song.mp4 --title "Song" --artist "Artist" --handle yourhandle
 asciivid render "https://…" --lyrics song.lrc --style ice --pick 2
 asciivid render song.mp4 --start 62.5 --length 45 --preview
+asciivid render video.mp4 --song "https://…" --video-start 40 --lyrics-mode full_ascii --tag 0.5 0.1
+asciivid render "https://…" --object "christmas tree" --caption "MERRY CHRISTMAS"
+asciivid render song.mp3 --object-image cat.png --style starlight
 asciivid styles
 asciivid demo            # renders a generated song, to check the installation
 ```
@@ -153,7 +193,8 @@ Copy a file in [`styles/`](styles). The file name is the style's name, and it sh
 label: Deep sea
 description: Slow blues
 charset: " .:-=+*#%@"           # light to dense
-color_mode: duotone             # full, mono, duotone or palette
+strokes: 0.5                    # | / \ and - along the lines of the picture: 0 = never, 0.5 = edges, 1 = everywhere
+color_mode: duotone             # source, full, mono, duotone or palette
 palettes:                       # effects and sections switch between these
   - {colors: ["#03121f", "#0f6ea8", "#d8f6ff"], accent: "#5fd0ff"}
 effects:
@@ -162,6 +203,9 @@ effects:
 verbs: tender                   # a file in templates/verbs
 hud_stat: energy
 ```
+
+`color_mode: source` leaves the colours of the video alone, as in `lyric-letters` and `binary`. `full` starts from them, but
+brightens them and lets them move with the music.
 
 All fields are described in [`asciivid/styles.py`](asciivid/styles.py).
 
@@ -179,13 +223,16 @@ photosensitive epilepsy.
 |---|---|
 | A download fails | Update yt-dlp first: `pip install -U "yt-dlp[default]"`. Or upload the file instead. |
 | Wrong or missing lyrics | Paste them under "Replace lyrics". |
-| Words light up at the wrong moment | Fix them under "Word timings", or choose a larger model for word timing in the settings. |
+| Words light up at the wrong moment | Move them or tap them in under "Match song", or type times under "Word timings", or choose a larger model for word timing in the settings. |
 | "The worker is not running" | Start the app with `asciivid up`. |
 | Numbers stop | See the Connections page; the login may have expired. |
 
 Interrupted or failed videos keep their files, and "Retry" continues from the last finished step.
 
 ## Development
+
+[`CLAUDE.md`](CLAUDE.md) is a one-page map of the whole system: what happens in which order, and which file to open for
+which change. Claude Code reads it by itself.
 
 ```bash
 pip install -e ".[ml,llm,dev]"
@@ -205,4 +252,4 @@ cd frontend && npm run dev      # http://localhost:5173, forwards /api to port 8
 | `asciivid/insights/`, `asciivid/api/` | YouTube and Instagram, web API |
 | `frontend/` | React page |
 
-The bundled JetBrains Mono font is under the SIL Open Font License (`assets/fonts/OFL.txt`).
+The bundled JetBrains Mono and Noto Color Emoji fonts are under the SIL Open Font License (`assets/fonts/OFL.txt`).

@@ -55,7 +55,7 @@ code_panel:
   bar_opacity: 0.18
   bar_ease: 0.12                # seconds the highlight bar takes between lines
   bar_anchor: 0.35              # how far down the panel the bar sits
-  lyrics_mode: in_code          # in_code, or code_only (no lyrics anywhere)
+  lyrics_mode: in_code          # in_code, code_only (no lyrics anywhere) or full_ascii (no code, picture fills the screen)
   llm_pseudocode: false         # let an LLM write the pseudo-code (needs the llm extra + a key in .env)
   llm_model: claude-opus-5-5
 
@@ -82,7 +82,7 @@ clip:
   max_gap: 5.0
 
 styles:
-  default: auto                 # a preset name, or auto
+  default: line-flow            # a preset name, or auto
   avoid_last: 5                 # auto: do not reuse presets from the last N videos
   learn_from_views: false       # auto: favour styles with better average views
   epsilon: 0.3                  # how often learn_from_views still explores
@@ -103,7 +103,7 @@ separate:
 
 align:
   enabled: true
-  model: base                   # stable-ts / whisper model used for word timings
+  model: small                  # stable-ts / whisper model used for word timings; base is lighter, less exact
   device: auto
   min_word: 0.08                # seconds
   low_confidence: 0.35          # words below this are flagged

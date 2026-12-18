@@ -15,6 +15,11 @@ ROOT = Path(os.environ.get("ASCIIVID_ROOT", Path(__file__).resolve().parent.pare
 load_dotenv(ROOT / ".env")
 
 
+# in_code: lyrics as comments in a code editor below the picture; code_only: the same without lyrics;
+# full_ascii: no editor, the picture fills the whole screen
+LyricsMode = Literal["in_code", "code_only", "full_ascii"]
+
+
 class Section(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
@@ -82,7 +87,7 @@ class CodePanelCfg(Section):
     bar_opacity: float = 0.18
     bar_ease: float = 0.12
     bar_anchor: float = 0.35
-    lyrics_mode: Literal["in_code", "code_only"] = "in_code"
+    lyrics_mode: LyricsMode = "in_code"
     llm_pseudocode: bool = False
     llm_model: str = "claude-opus-5-5"
 
@@ -121,7 +126,7 @@ class ClipCfg(Section):
 
 
 class StylesCfg(Section):
-    default: str = "auto"
+    default: str = "line-flow"
     avoid_last: int = 5
     learn_from_views: bool = False
     epsilon: float = 0.3
@@ -145,7 +150,7 @@ class SeparateCfg(Section):
 
 class AlignCfg(Section):
     enabled: bool = True
-    model: str = "base"
+    model: str = "small"
     device: str = "auto"
     min_word: float = 0.08
     low_confidence: float = 0.35

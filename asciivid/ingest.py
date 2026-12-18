@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from .errors import DownloadError, MediaError
-from .media import MediaInfo, Progress, probe, quiet, run_ffmpeg
+from .media import MediaInfo, Progress, SoundInfo, probe, probe_sound, quiet, run_ffmpeg
 
 
 @dataclass
@@ -28,7 +28,13 @@ def check_url(url: str) -> str:
     return url
 
 
-def download(url: str, folder: Path, progress: Progress = quiet) -> tuple[Path, dict[str, Any]]:
+VIDEO = "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b"
+PICTURE_ONLY = "bv*[height<=1080]/b[height<=1080]/bv*/b"  # the sound comes from somewhere else
+SOUND_ONLY = "ba/b"
+
+
+def download(url: str, folder: Path, progress: Progress = quiet, formats: str = VIDEO,
+             name: str = "download") -> tuple[Path, dict[str, Any]]:
     """Best quality up to 1080p with yt-dlp."""
     import yt_dlp
 
@@ -38,8 +44,7 @@ def download(url: str, folder: Path, progress: Progress = quiet) -> tuple[Path, 
             progress(min(0.98, d.get("downloaded_bytes", 0) / total), "Downloading")
 
     options: dict[str, Any] = {
-        "format": "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b",
-        "outtmpl": str(folder / "download.%(ext)s"), "merge_output_format": "mkv", "noplaylist": True,
+        "format": formats, "outtmpl": str(folder / f"{name}.%(ext)s"), "merge_output_format": "mkv", "noplaylist": True,
         "quiet": True, "no_warnings": True, "noprogress": True, "progress_hooks": [hook],
         "retries": 5, "fragment_retries": 5,
     }
@@ -55,9 +60,9 @@ def download(url: str, folder: Path, progress: Progress = quiet) -> tuple[Path, 
             f"Download failed: {reason}. If the link plays in your browser, update yt-dlp "
             "(pip install -U 'yt-dlp[default]') or upload the file instead."
         ) from None
-    files = [p for p in folder.glob("download.*") if p.suffix not in (".part", ".ytdl")]
+    files = [p for p in folder.glob(f"{name}.*") if p.suffix not in (".part", ".ytdl")]
     if not files:
-        raise DownloadError("The download finished without a video file. Try uploading the file instead.")
+        raise DownloadError("The download finished without a file. Try uploading the file instead.")
     return max(files, key=lambda p: p.stat().st_size), info or {}
 
 
@@ -72,23 +77,53 @@ def split_title(text: str) -> tuple[str, str]:
     return (parts[0].strip(), parts[1].strip()) if len(parts) == 2 else ("", clean)
 
 
-def ingest(source: str | Path, folder: Path, is_url: bool, progress: Progress = quiet) -> Ingested:
+def song_name(meta: dict[str, Any]) -> tuple[str, str]:
+    """(title, artist) from what yt-dlp knows about a link."""
+    title, artist = meta.get("track") or "", meta.get("artist") or ""
+    if not title:
+        artist, title = split_title(meta.get("title") or "")
+        artist = artist or (meta.get("uploader") or "").removesuffix(" - Topic").removesuffix("VEVO").strip()
+    return title, artist
+
+
+def ingest_song(source: str | Path, folder: Path, is_url: bool, progress: Progress = quiet) -> SoundInfo:
+    """A song that replaces the video's own sound. Only its audio is kept, as song.mka."""
     folder.mkdir(parents=True, exist_ok=True)
     title = artist = ""
     if is_url:
-        raw, meta = download(str(source), folder, progress)
-        title, artist = meta.get("track") or "", meta.get("artist") or ""
-        if not title:
-            artist, title = split_title(meta.get("title") or "")
-            artist = artist or (meta.get("uploader") or "").removesuffix(" - Topic").removesuffix("VEVO").strip()
+        raw, meta = download(str(source), folder, progress, SOUND_ONLY, "song-download")
+        title, artist = song_name(meta)
+    else:
+        raw = Path(source)
+        if not raw.exists():
+            raise MediaError("The uploaded song is missing. Upload it again.")
+    info = probe_sound(raw)
+    tmp = folder / "song.part.mka"
+    run_ffmpeg(["-i", raw, "-map", "0:a:0", "-c", "copy", tmp], "Saving the song")
+    info.duration = probe_sound(tmp).duration or info.duration
+    if info.duration < 5:
+        raise MediaError("This song is shorter than 5 seconds.")
+    tmp.replace(folder / "song.mka")
+    raw.unlink(missing_ok=True)
+    return SoundInfo(info.duration, title or info.title, artist or info.artist)
+
+
+def ingest(source: str | Path, folder: Path, is_url: bool, progress: Progress = quiet,
+           need_sound: bool = True) -> Ingested:
+    """The video. Without `need_sound` a silent or very short one is fine: a song is added and the picture loops."""
+    folder.mkdir(parents=True, exist_ok=True)
+    title = artist = ""
+    if is_url:
+        raw, meta = download(str(source), folder, progress, VIDEO if need_sound else PICTURE_ONLY)
+        title, artist = song_name(meta)
     else:
         raw = Path(source)
         if not raw.exists():
             raise MediaError("The uploaded file is missing. Upload it again.")
     info = probe(raw)
-    if not info.has_audio:
-        raise MediaError("This video has no sound, so there is no song to work with.")
-    if info.duration < 5:
+    if need_sound and not info.has_audio:
+        raise MediaError("This video has no sound, so there is no song to work with. Add the song separately.")
+    if need_sound and info.duration < 5:
         raise MediaError("This video is shorter than 5 seconds.")
     title, artist = title or info.title, artist or info.artist
 

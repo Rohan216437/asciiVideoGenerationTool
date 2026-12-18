@@ -14,6 +14,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from . import timeline
 from .config import ROOT, CodePanelCfg
 from .data import Line
+from .objects import Found
 from .styles import Style
 from .text import snake
 
@@ -37,6 +38,7 @@ class ScriptSpec:
     endcard: float
     max_cols: int = 58
     lyrics_mode: str = "in_code"
+    object: Found | None = None  # the picture is this, built up step by step, and the code says so
     statements: list[str] = field(default_factory=list)  # one per lyric line, from the LLM
 
 
@@ -165,6 +167,12 @@ def build_script(spec: ScriptSpec) -> str:
         ("PALETTE", f"{q}{spec.style.name}{q}", ""),
         ("CLIP", f"({spec.clip[0]:.1f}, {spec.clip[1]:.1f})", "the part of the song we use"),
     ]
+    if spec.object:
+        steps = spec.object.steps
+        constants = [c for c in constants if c[0] != "CROP"] + [
+            ("OBJECT", f"{q}{snake(spec.object.label)}{q}", "what the letters turn into"),
+            ("STEPS", str(len(steps)), "one after another"),
+        ]
     ramp = " .:-=+*#%@" if "{letters}" in spec.style.charset else spec.style.charset
     if width(ramp) > 34:
         ramp = ramp[:: max(1, len(ramp) // 24)]
@@ -175,6 +183,7 @@ def build_script(spec: ScriptSpec) -> str:
     env.filters["note"] = lambda code, note: with_note(code, note, spec.max_cols)
     text = env.get_template("main.py.j2").render(
         constants=constants, lyric_function=lyric_function(spec), ramp=repr(ramp),
+        steps=[snake(x) for x in spec.object.steps] if spec.object else [],
         glyph_size=round(1080 / spec.columns / 0.6), effect_lines=_effect_lines(spec.style),
     ).rstrip() + "\n"
     ast.parse(text)  # a template mistake should fail here, not look wrong in a finished video

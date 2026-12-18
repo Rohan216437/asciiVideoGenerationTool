@@ -1,0 +1,66 @@
+# System map (read this instead of the whole project)
+
+Song in, 30-60 s vertical ASCII video (1080x1920) out. Python 3.11 backend, React page, SQLite, ffmpeg. Local only.
+README.md is for the user (install, settings, usage). Open only the files named for your task. Keep this map current
+when structure changes; leave out details the code already says.
+
+## Flow
+web form / CLI -> `Video` row -> `prepare` job -> user picks clip and style -> `render` job -> mp4 -> links -> insights
+
+1. `api/videos.py` creates the row and enqueues; `worker.py` runs `jobs.py: Runner.<kind>` (prepare, styles, preview, render)
+2. `pipeline.py: Project.prepare` runs `STAGES` in order, each cached as files in `data/work/<id>/` + `stages.json`:
+   ingest, song, proxy, audio, separate, lyrics, align, analyze, clip_pick
+3. `Project.clip()` collects everything into `compose.Clip`; `compose.render` pipes frames into ffmpeg
+
+## A frame (`compose.Composer`)
+- `cells(src, f)`, in frame order -> `Cells(chars, color)`; `paint(cells, f)`, any thread -> RGB
+- top: video -> `AsciiRenderer.to_cells`; generated object -> `Scene.draw` -> `AsciiRenderer.scene_cells`
+- then `EndCard`, `Hud`, `TabBar`, `CodePanel`, `HandleTag`, `Window`
+- `Frame` (`frame.py`) holds time, beat, energy and palette of one frame, precomputed in `envelopes.py`
+
+## Where to change what (paths in `asciivid/` unless noted)
+| To change | Files |
+|---|---|
+| look of the letters, colours | `render/ascii.py`, `styles.py`, `styles/*.yaml` |
+| beat effects | `render/effects.py` (subclass + `@register`, then list in a style) |
+| generated objects: what exists | `objects/*.yaml` (3D recipes), `objects.py` (lookup, aliases, image cut-out) |
+| generated objects: shapes, build animation, sky, camera | `render/scene.py` (`clouds` = shapes, `_join` = build timing, `_object` = drawing) |
+| text in the corner, handle, tab bar | `render/hud.py` |
+| code panel text (displayed, never run) | `codegen.py`, `templates/code/*.j2`, `templates/verbs/*.yaml` |
+| code panel drawing, lyric highlight, scrolling | `render/codepanel.py`, `script.py`, `timeline.py` |
+| lyrics: finding, word timing | `lyrics.py`, `align.py` |
+| beats, sections, clip suggestions | `analyze.py`, `clip_pick.py` |
+| downloads, formats, ffmpeg | `ingest.py`, `media.py`, `separate.py`, `audio.py`, `sync.py` |
+| options | `config.py` + `config.yaml` (keep both in step); UI subset in `api/system.py` |
+| database fields | `db.py` (new columns are added to old databases automatically; give a scalar default) |
+| request bodies, JSON of a video | `api/schemas.py` + types in `frontend/src/api.ts` |
+| YouTube/Instagram numbers | `insights/`, `api/insights.py` |
+| command line | `cli.py` |
+| page: new video / pick a clip / result | `frontend/src/pages/NewVideo.tsx`, `video/ClipStep.tsx`, `video/Ready.tsx`, `video/Published.tsx` |
+| page: object fields, lyric and video sync | `frontend/src/video/ObjectFields.tsx`, `SyncEditor.tsx` + `sync.ts` |
+
+## Three kinds of input
+| | `Video` row | `pipeline.Request` |
+|---|---|---|
+| video with its own sound | `source` | `source` |
+| video + other song | `source`, `song_source` | `source`, `song`; picture loops from `video_start` |
+| generated object + song | `source`, `object_text` / `object_image` / `object_caption` | `song` = row's `source`, `object=Wanted`; no picture file |
+
+`jobs.project_for` translates between the two.
+
+## Generated objects
+Lookup order: uploaded image, recipe, emoji name (bundled Noto font, offline); unknown words are refused up front.
+Images and emoji become a solid relief (outline, shape, colours) that swings; recipes turn fully around. A recipe step
+has `build: grow|draw|pop|drop`, a `share` of the time and `parts` with a `shape`: lathe, ball, gift, cut, spiral, beads.
+The build takes `BUILD` (72 %) of the clip, steps start on beats. Previews squeeze the whole build into their few
+seconds. Style `starlight` has `materials: true` (characters per material); other styles use their own characters.
+
+## Rules
+- Rendering must be a pure function of the frame number and seed. Previews and final video share all code.
+- The lyric-to-code link is recovered from the script text, so users can edit the script.
+- Anything that changes the picture must be in the preview `stamp` (`api/videos.py`) and the key in `Project.script`.
+- `data/` is the user's: never touch it in tests. Tests use a temporary folder and no network.
+
+## Check
+`.venv/bin/python -m pytest -q` (2 min; one area: `tests/test_objects.py`), `.venv/bin/ruff check .`,
+`cd frontend && npm run build` (the server serves `dist/`). Restart `asciivid up` after Python changes.
