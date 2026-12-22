@@ -5,7 +5,7 @@ import pytest
 
 from asciivid import styles
 from asciivid.frame import Frame
-from asciivid.render.ascii import AsciiRenderer
+from asciivid.render.ascii import STROKES, AsciiRenderer
 
 
 def frame(style, **kw):
@@ -107,3 +107,40 @@ def _timed(r, src, f):
     t = time.perf_counter()
     r.compose(r.to_cells(src, f))
     return time.perf_counter() - t
+
+
+def stripes(r, degrees):
+    """Lines at an angle as seen on the finished picture, clockwise from the horizontal."""
+    w, h = r.source_size
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    a = np.radians(degrees)
+    wave = np.sin((y * r.grid.aspect * np.cos(a) - x * np.sin(a)) * 2 * np.pi / 24)
+    return np.round((wave * 0.5 + 0.5) * 255).astype(np.uint8)[..., None].repeat(3, 2)
+
+
+@pytest.mark.parametrize("degrees,expected", [(0, "-="), (35, "\\"), (60, "\\"), (90, "|"), (120, "/"), (145, "/")])
+def test_strokes_follow_the_lines_of_the_picture(degrees, expected):
+    s = styles.presets()["line-flow"]
+    r = AsciiRenderer(s, 540, 500, 60)
+    chars = r.to_cells(stripes(r, degrees), frame(s)).chars
+    glyphs = [*r.atlas.charset, *(ch for group in STROKES for ch, _ in group)]
+    drawn = [glyphs[c] for c in chars[3:-3, 3:-3].ravel() if glyphs[c] != " "]
+    assert sum(g in expected for g in drawn) > 0.95 * len(drawn)
+
+
+def test_flat_areas_keep_the_ramp_in_styles_with_few_strokes():
+    s = plain(strokes=0.5)
+    r = AsciiRenderer(s, 540, 500, 60)
+    src = np.full((*r.source_size[::-1], 3), 120, np.uint8)
+    src[:, src.shape[1] // 2 :] = 250
+    chars = r.to_cells(src, frame(s)).chars
+    middle = r.grid.cols // 2
+    assert (chars[:, middle - 1 : middle + 1] >= r.n).any() and (chars[:, 5 : middle - 4] < r.n).all()
+
+
+def test_full_screen_with_strokes_is_fast_enough():
+    s = styles.resolve("line-flow", 1)
+    r = AsciiRenderer(s, 1080, 1920, 140)
+    src, f = gradient(r), frame(s)
+    best = min(_timed(r, src, f) for _ in range(8))
+    assert best < 0.08, f"{best * 1000:.1f} ms per frame"

@@ -51,6 +51,7 @@ def test_upload_to_published(client, song):
 
     clip = client.get(f"/api/videos/{vid}/clip").json()
     assert len(clip["candidates"]) == 3 and len(clip["peaks"]) == 1600 and clip["has_audio"]
+    assert clip["has_video"] and clip["panel"]["in_code"] == 1.08  # what the crop frame on the page needs
     c = clip["candidates"][0]
     choice = {"start": c["start"], "end": c["end"], "style": "ice", "seed": v["suggestions"][0]["seed"],
               "lyrics_mode": "in_code"}
@@ -67,10 +68,14 @@ def test_upload_to_published(client, song):
         name = s.get(Job, job).result["file"]
     assert client.get(f"/api/videos/{vid}/{name}").status_code == 200
     assert client.post(f"/api/videos/{vid}/preview", json=choice).json()["file"] == name  # cached
+    assert client.post(f"/api/videos/{vid}/preview", json=choice | {"crop": [0, 1, 2]}).json()["job"]  # new picture
+    assert work() == ["preview"]
+    assert client.post(f"/api/videos/{vid}/approve", json=choice | {"crop": [0, 1, 0.5]}).status_code == 422
 
     too_short = choice | {"end": c["start"] + 12}
     assert client.post(f"/api/videos/{vid}/approve", json=too_short).status_code == 422
-    assert client.post(f"/api/videos/{vid}/approve", json=choice).json()["status"] == "rendering"
+    approved = client.post(f"/api/videos/{vid}/approve", json=choice | {"crop": [0.25, 1, 2]}).json()
+    assert approved["status"] == "rendering" and approved["crop"] == [0.25, 1, 2]
     with session() as s:  # a shorter clip keeps the test quick
         row = s.get(Video, vid)
         row.clip_end = row.clip_start + 8

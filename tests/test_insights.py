@@ -89,6 +89,27 @@ def test_instagram_finds_media_across_pages():
     assert ig.find("BBBBB")["id"] == "2" and ig.find("CCCCC") is None
 
 
+def test_instagram_unified_login_token_reads_by_account_id():
+    asked = []
+
+    def handler(r):
+        asked.append(str(r.url))
+        if r.url.path.endswith("/insights"):
+            return httpx.Response(400, json={"error": {"code": 10, "message": "no permission"}})
+        if r.url.path.endswith("/media"):
+            return httpx.Response(200, json={"data": [{"id": "9", "shortcode": "AAAAA"}]})
+        return httpx.Response(200, json={"id": "178", "username": "me_on_ig"})
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(StudioError, match="account ID"):
+        instagram.Instagram(http, "EAAtoken")
+    ig = instagram.Instagram(http, "EAAtoken", account="178")
+    assert ig.account() == {"id": "178", "name": "me_on_ig"} and ig.find("AAAAA")["id"] == "9"
+    assert all(u.startswith("https://graph.facebook.com/") for u in asked) and "/178/media" in asked[1]
+    with pytest.raises(TokenExpired, match="instagram_manage_insights"):  # said out loud, not dropped
+        ig.insights("9")
+
+
 @pytest.mark.parametrize("status,body,error", [
     (401, {"error": {"code": 401}}, TokenExpired),
     (403, {"error": {"errors": [{"reason": "quotaExceeded"}], "message": "quota"}}, RateLimited),

@@ -66,6 +66,16 @@ def test_same_seed_same_script_different_seed_different_script():
     assert build_script(spec(seed=1)) != build_script(spec(seed=2))
 
 
+@pytest.mark.parametrize("obj", [None, "christmas tree", "lily", "guitar, rose"])
+def test_real_code_holds_every_lyric_and_fits(obj):
+    from asciivid.objects import Wanted, find
+    code = codegen.real_script(spec(object=find(Wanted(obj)) if obj else None))
+    lines = script.parse(code)
+    assert max(len(c.text) for c in lines) <= 58
+    assert script.map_lyrics(lines, LINES)[1] == []  # every lyric is found
+    assert "def " in code and ("scene_cells" in code) == bool(obj)
+
+
 def test_code_only_has_no_lyrics():
     text = build_script(spec(lyrics_mode="code_only"))
     assert "letters" not in text.split("def sample")[0].split("def no_surprises")[1].replace("through=letters", "")
