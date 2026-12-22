@@ -75,15 +75,14 @@ def cmd_render(a: argparse.Namespace) -> None:
             found, title = split_title(original.stem.replace("_", " "))
             artist = artist or found
     text = Path(a.lyrics).expanduser().read_text("utf-8") if a.lyrics else ""
-    request = Request(source, is_url, title, artist, text, song, song_is_url)
+    request = Request(source, is_url, title, artist, text, song, song_is_url, real_code=a.real_code)
     if wants_object:
         image = None
         if a.object_image:
             work.mkdir(parents=True, exist_ok=True)
-            image = work / "object.png"
-            save_image(Path(a.object_image).expanduser(), image)
+            image = save_image(Path(a.object_image).expanduser(), work / "object.png")
         request = Request("", False, title, artist, text, source, is_url,
-                          Wanted(a.object or "", image, a.caption or ""))
+                          Wanted(a.object or "", image, a.caption or ""), a.real_code)
     project = Project(work, cfg, request, _progress)
     candidates = project.prepare()
     print()
@@ -218,8 +217,9 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("source", help="video file or URL")
     r.add_argument("--song", help="audio file, video file or URL to use instead of the video's own sound")
     r.add_argument("--object", help="draw this instead of the video, for example \"christmas tree\"")
-    r.add_argument("--object-image", help="image file of the thing to draw instead of the video")
+    r.add_argument("--object-image", help="image or .glb 3D model of the thing to draw instead of the video")
     r.add_argument("--caption", help="with --object: the line below it")
+    r.add_argument("--real-code", action="store_true", help="show this app's own source in the code panel")
     r.add_argument("--video-start", type=float, default=0, help="with --song: where in the video the picture begins")
     r.add_argument("--lyrics", help="text or .lrc file")
     r.add_argument("--title", default="")

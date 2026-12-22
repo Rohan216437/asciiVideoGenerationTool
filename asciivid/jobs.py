@@ -18,11 +18,13 @@ from . import styles
 from .config import get_config
 from .db import Job, Video, now, session, videos_dir, work_dir
 from .errors import StudioError
+from .objects import Wanted
 from .pipeline import Project, Request
 from .text import output_name
 
 log = logging.getLogger(__name__)
 PRIORITY = {"preview": 20, "styles": 10, "render": 5, "prepare": 0}
+OBJECT_STYLE = "starlight"  # made for generated objects, so it is always among their suggestions
 VIDEO_JOBS = ("prepare", "render")  # these move the video's own status
 
 
@@ -57,7 +59,14 @@ def claim(s: Session) -> Job | None:
 
 def project_for(video: Video, progress: Any = None) -> Project:
     assert video.id
-    req = Request(video.source, video.is_url, video.title, video.artist, video.lyrics_text)
+    if video.has_object:  # what was given as the video is only the song
+        image = work_dir(video.id) / video.object_image if video.object_image else None
+        req = Request("", False, video.title, video.artist, video.lyrics_text, video.source, video.is_url,
+                      Wanted(video.object_text, image, video.object_caption, video.word_art, video.word_art_text),
+                      video.real_code)
+        return Project(work_dir(video.id), get_config(), req, progress)
+    req = Request(video.source, video.is_url, video.title, video.artist, video.lyrics_text, video.song_source,
+                  video.song_is_url, real_code=video.real_code)
     return Project(work_dir(video.id), get_config(), req, progress)
 
 
@@ -73,6 +82,13 @@ def suggest(s: Session, video: Video, exclude: list[str] | None = None) -> list[
     cfg = get_config().styles
     first = video.style_request if video.style_request in styles.presets() and not exclude else None
     views = average_views_by_style(s) if cfg.learn_from_views else None
+    if video.word_art:  # the words bring their own colours, so there is one look to preview
+        return [{"style": OBJECT_STYLE, "seed": random.randrange(1 << 30),
+                 "label": styles.presets()[OBJECT_STYLE].label, "file": ""}]
+    if video.has_object and not exclude:
+        first = first or OBJECT_STYLE
+    elif not video.has_object:
+        exclude = [*(exclude or []), OBJECT_STYLE]
     names = [first] if first else []
     names += styles.choose(cfg, recent_styles(s, video.id), views, count=3 - len(names),
                            exclude=[*names, *(exclude or [])])
@@ -124,7 +140,7 @@ class Runner:
         if job.kind in VIDEO_JOBS:
             video.stage, video.progress, video.message = stage, round(p, 4), msg
             if job.kind == "prepare":
-                video.status = "downloading" if stage == "ingest" else "analyzing"
+                video.status = "downloading" if stage in ("ingest", "song", "proxy") else "analyzing"
             self.s.add(video)
         self.s.commit()
 
@@ -149,13 +165,13 @@ class Runner:
         else:
             video.clip_start, video.clip_end = best.start, best.end
             video.clip_reason, video.clip_type = best.reason, best.clip_type
-            video.lyrics_mode = cfg.code_panel.lyrics_mode
         video.stage, video.progress, video.message = "", 1, ""
         self.s.add(video)
         self.s.commit()
         if cfg.clip.auto_approve_clip:
             pick = video.suggestions[0]
-            approve(self.s, video, best.start, best.end, pick["style"], pick["seed"], video.lyrics_mode)
+            approve(self.s, video, best.start, best.end, pick["style"], pick["seed"], video.lyrics_mode,
+                    video.video_start, video.tag, video.crop)
         else:
             video.status = "awaiting_clip"
             self.s.add(video)
@@ -172,7 +188,8 @@ class Runner:
         for i, item in enumerate(items):
             name = f"previews/style-{item['style']}-{item['seed']}.mp4"
             project.preview(start, end, styles.resolve(item["style"], item["seed"]), video.lyrics_mode,
-                            project.path(name), cfg.styles.preview_seconds, cfg.styles.preview_scale)
+                            project.path(name), cfg.styles.preview_seconds, cfg.styles.preview_scale,
+                            video_start=video.video_start, show_tag=False, crop=_crop(video.crop))
             item["file"] = name
             ready.append(name)
             self.s.refresh(video)
@@ -191,7 +208,8 @@ class Runner:
         out = project.path(name)
         if not out.exists():
             project.preview(p["start"], p["end"], styles.resolve(p["style"], p["seed"]), p["lyrics_mode"], out, 5, 0.5,
-                            lambda f, msg: self.progress("preview", f, msg))
+                            lambda f, msg: self.progress("preview", f, msg), p.get("video_start", 0),
+                            show_tag=False, crop=_crop(p.get("crop")))
         self.job.result = {"file": name}
         _prune(project.path("previews"), keep=out)
 
@@ -208,7 +226,8 @@ class Runner:
         if taken:
             name = name.removesuffix(".mp4") + f"-{video.id}.mp4"
         out = videos_dir() / name
-        info = project.render(video.clip_start, video.clip_end, style, video.lyrics_mode, out)
+        info = project.render(video.clip_start, video.clip_end, style, video.lyrics_mode, out,
+                              video.video_start, video.tag, _crop(video.crop))
         if video.output and video.output != name:
             (videos_dir() / video.output).unlink(missing_ok=True)
         video.output, video.size = name, out.stat().st_size
@@ -220,6 +239,11 @@ class Runner:
         self.s.add(video)
         self.s.commit()
         project.cleanup()
+
+
+def _crop(v: list[float] | None) -> tuple[float, float, float] | None:
+    """JSON gives a list back."""
+    return (v[0], v[1], v[2]) if v else None
 
 
 def preview_name(payload: dict[str, Any]) -> str:
@@ -234,7 +258,8 @@ def _prune(folder: Path, limit: int = 14, keep: Path | None = None) -> None:
             p.unlink(missing_ok=True)
 
 
-def approve(s: Session, video: Video, start: float, end: float, style: str, seed: int, mode: str) -> Job:
+def approve(s: Session, video: Video, start: float, end: float, style: str, seed: int, mode: str,
+            video_start: float = 0, tag: tuple[float, float] | None = None, crop: Any = None) -> Job:
     """Lock in clip and style, and queue the render."""
     from .clip_pick import classify
 
@@ -244,7 +269,9 @@ def approve(s: Session, video: Video, start: float, end: float, style: str, seed
     video.clip_type, video.clip_reason = info.clip_type, info.reason
     resolved = styles.resolve(style, seed)
     video.style, video.style_seed, video.style_params = style, seed, resolved.model_dump()
-    video.lyrics_mode = mode
+    video.lyrics_mode, video.video_start = mode, round(video_start, 3)
+    video.tag_x, video.tag_y = tag or (None, None)
+    video.crop = list(crop) if crop else None
     video.status, video.error, video.progress, video.stage, video.message = "rendering", "", 0, "", "Waiting to render"
     s.add(video)
     s.commit()

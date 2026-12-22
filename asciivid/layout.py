@@ -34,10 +34,9 @@ def _even(v: float) -> int:
 
 def build(cfg: Config, scale: float = 1.0) -> Layout:
     c = cfg.layout
-    return Layout(
-        _even(c.width * scale), _even(c.height * scale), round(c.ascii_height * scale),
-        round(c.tab_height * scale), scale,
-    )
+    W, H = _even(c.width * scale), _even(c.height * scale)
+    ascii_h = H if c.ascii_height >= c.height else round(c.ascii_height * scale)
+    return Layout(W, H, ascii_h, round(c.tab_height * scale), scale)
 
 
 # The full-size defaults, as used by the code shown in the video.

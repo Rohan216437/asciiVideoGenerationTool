@@ -128,3 +128,8 @@ def draw(
     w = round(measure(text, path, size))
     blit(frame, m, x - {"l": 0, "m": w // 2, "r": w}[anchor], y, color, alpha)
     return w
+
+
+def covered(text: str, main: Path | str) -> bool:
+    """Every letter of the text is in the main font or one of the fallbacks."""
+    return all(ch.isspace() or ord(ch) in _cmap(_font_for(ch, str(main))) for ch in text)

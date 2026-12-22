@@ -7,7 +7,7 @@ Turns a song video into a 30 to 60 second vertical short (1080x1920):
 - **bottom:** a fake code editor. The lyrics are comments in the code and light up word by word as they are sung
 - **end:** a short "follow @you" card
 
-Or leave the code out and let the picture fill the whole screen. The song can be the video's own or a different one.
+Or leave the code out and let the picture fill the whole screen; the lyrics then come as subtitles. The song can be the video's own or a different one.
 The picture can also be a **generated object**, such as a Christmas tree that is built step by step while the song plays.
 
 You upload the result to YouTube and Instagram yourself, paste the two links into the app, and it deletes the local
@@ -63,7 +63,8 @@ Open <http://localhost:8000>. This starts the web server and the worker. To run 
    link. Then choose the layout: lyrics as code, or full-screen ASCII. Lyrics are optional: without them the app asks
    LRCLIB, then transcribes the vocals.
 2. **Pick a clip:** choose one of three suggested parts or drag your own, compare styles, preview 5 seconds, fix words
-   or code if needed. The X and Y sliders under the preview put your username anywhere on the screen. If song, lyrics
+   or code if needed. Drag the frame under "The part of the picture" to choose which part of the video is shown, for example to leave out
+   lyrics that are written in it. The X and Y sliders under the preview put your username anywhere on the screen. If song, lyrics
    and video do not fit together, see [Matching song, lyrics and video](#matching-song-lyrics-and-video).
 3. **Render**, download, and upload it to YouTube and Instagram.
 4. **Paste both links.** After you confirm, the local mp4 is deleted and the page switches to the platform players.
@@ -77,10 +78,21 @@ On **New video**, choose "A generated object", say what to draw, and give the so
 the sound and the lyrics are used from it.
 
 - **Christmas tree, snowman, rocket:** real 3D, built part by part and turning all the way around.
+- **16 flowers:** rose (also "flower"), tulips, lily, sunflower, peony, orchid, daisies, daffodils, poppies, iris,
+  hibiscus, hydrangea, lavender, water lily, cherry blossom and a flower bouquet. Real 3D models from
+  [vinish.dev](https://vinish.dev/free-3d-models/flowers) under CC BY 4.0: "Copy caption" adds the credit line they need
+  ([`objects/models/CREDITS.md`](objects/models/CREDITS.md)). More `.glb` files dropped in that folder are found by
+  their file name.
 - **About a thousand other things by name** (guitar, butterfly, car, pizza), in English. They come from the Noto emoji font
   and appear as outline, shape, then colours. Everything works offline.
 - **Your own image:** it is cut out from its background and built up the same way. A plain background or a transparent
   png works best.
+- **Your own 3D model (.glb):** use it like an image. It keeps its colours and textures and turns all the way around.
+  Each material is one build step, lowest first: a big single part (a stem) grows upwards, many similar parts (petals)
+  pop up one after another. Compressed models (Draco, meshopt) are refused; export them again as a plain .glb.
+
+- **Several together:** "rose, tulips and lily" (also `&`, `+`, up to 4). They stand side by side like a bouquet, turn
+  together, and are built one after another. Works in letters and in word art.
 
 The text below the object is optional. The object is finished after about 70 % of the clip. In the next step you can
 draw something else without analysing the song again; previews build it faster, so that you see all of it.
@@ -88,6 +100,22 @@ The style "Starlight" is made for objects, but every style works.
 
 **Add your own 3D object:** copy a file in [`objects/`](objects). Each step has a way to `build` (grow, draw, pop or drop),
 a `share` of the time, and parts made of simple shapes. It shows up after a restart.
+
+### Word art: an object made of words
+
+The **Word art** tab builds the object from words instead of letters, like a flower made of "I love you". Choose the
+object (a flower by default, but any object above works), what it is written with, and the song:
+
+- **I love you** in 84 languages ([`assets/words/i-love-you.tsv`](assets/words/i-love-you.tsv), add your own lines);
+- **the lyrics**, in short pieces, from the part of the song you pick;
+- **your own words**, one phrase per line.
+
+The object is drawn on the same character grid as in letters, so it is just as sharp, but its characters spell the
+phrases along each row ("I love you · Te amo · …"), drifting slowly. The line being sung is written below it. Word art
+always fills the screen and has no code panel.
+
+Phrases that cannot sit one letter per cell are left out: Arabic, the Indian scripts, Thai, Lao, Khmer and Burmese join
+or stack their letters, and Chinese, Japanese and Korean are twice as wide as a cell.
 
 ### Matching song, lyrics and video
 
@@ -212,7 +240,9 @@ All fields are described in [`asciivid/styles.py`](asciivid/styles.py).
 **Effects** are small classes in [`asciivid/render/effects.py`](asciivid/render/effects.py): subclass `Effect`, decorate
 it with `@register("name")`, override the hooks you need and list it in a style.
 
-**The code panel** comes from `templates/code/*.py.j2` and the phrases in `templates/verbs/*.yaml`.
+**The code panel** comes from `templates/code/*.py.j2` and the phrases in `templates/verbs/*.yaml`: a script written for
+the song, which is never run. Tick **Show the app's real code** on the clip page to show instead this app's own source
+of the functions that drew the video (`codegen.real_script`), with the lyrics as comments between its lines.
 
 Some styles flash on the beat. Lower `pulse` and `glitch` for very fast songs, as flashing can affect people with
 photosensitive epilepsy.

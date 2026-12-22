@@ -39,6 +39,8 @@ class Video(SQLModel, table=True):
     object_text: str = ""  # a generated object instead of a video; `source` is then only heard
     object_image: str = ""  # file name inside the work folder; wins over the text
     object_caption: str = ""
+    word_art: str = ""  # the object is written with words: lyrics, love or own; empty = drawn in characters
+    word_art_text: str = ""  # own words, one phrase per line
     lyrics_text: str = ""
     lyrics_source: str = ""
     duration: float = 0
@@ -55,7 +57,9 @@ class Video(SQLModel, table=True):
     video_start: float = 0  # where the picture begins when the song is a separate one
     tag_x: float | None = None  # where the handle sits, 0..1 of the free room; None = its usual place
     tag_y: float | None = None
+    crop: list[float] | None = Field(default=None, sa_column=Column(JSON))  # x, y, zoom of the part shown
     lyrics_mode: str = "in_code"
+    real_code: bool = False  # the code panel shows this app's own source instead of the written-up script
 
     output: str = ""  # file name inside data/videos; empty once deleted
     size: int = 0

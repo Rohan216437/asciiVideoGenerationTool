@@ -14,7 +14,9 @@ web form / CLI -> `Video` row -> `prepare` job -> user picks clip and style -> `
 
 ## A frame (`compose.Composer`)
 - `cells(src, f)`, in frame order -> `Cells(chars, color)`; `paint(cells, f)`, any thread -> RGB
-- top: video -> `AsciiRenderer.to_cells`; generated object -> `Scene.draw` -> `AsciiRenderer.scene_cells`
+- top: video -> `AsciiRenderer.to_cells`; generated object -> `Scene.draw` -> `AsciiRenderer.scene_cells`;
+  word art -> the same, with the phrases as the object's characters (`AsciiRenderer(words=…)`) + lyric `Caption`;
+  `full_ascii` -> the same `Caption` as subtitles (`shade`)
 - then `EndCard`, `Hud`, `TabBar`, `CodePanel`, `HandleTag`, `Window`
 - `Frame` (`frame.py`) holds time, beat, energy and palette of one frame, precomputed in `envelopes.py`
 
@@ -23,10 +25,10 @@ web form / CLI -> `Video` row -> `prepare` job -> user picks clip and style -> `
 |---|---|
 | look of the letters, colours | `render/ascii.py`, `styles.py`, `styles/*.yaml` |
 | beat effects | `render/effects.py` (subclass + `@register`, then list in a style) |
-| generated objects: what exists | `objects/*.yaml` (3D recipes), `objects.py` (lookup, aliases, image cut-out) |
+| generated objects: what exists | `objects/*.yaml` (3D recipes), `objects/models/*.glb` (bundled models, CC BY: credit in caption), `objects.py` (lookup, aliases, image cut-out), `model3d.py` (.glb reader) |
 | generated objects: shapes, build animation, sky, camera | `render/scene.py` (`clouds` = shapes, `_join` = build timing, `_object` = drawing) |
 | text in the corner, handle, tab bar | `render/hud.py` |
-| code panel text (displayed, never run) | `codegen.py`, `templates/code/*.j2`, `templates/verbs/*.yaml` |
+| code panel text (displayed, never run) | `codegen.py`, `templates/code/*.j2`, `templates/verbs/*.yaml`; `Video.real_code` = `codegen.real_script` (the app's own source) |
 | code panel drawing, lyric highlight, scrolling | `render/codepanel.py`, `script.py`, `timeline.py` |
 | lyrics: finding, word timing | `lyrics.py`, `align.py` |
 | beats, sections, clip suggestions | `analyze.py`, `clip_pick.py` |
@@ -38,6 +40,8 @@ web form / CLI -> `Video` row -> `prepare` job -> user picks clip and style -> `
 | command line | `cli.py` |
 | page: new video / pick a clip / result | `frontend/src/pages/NewVideo.tsx`, `video/ClipStep.tsx`, `video/Ready.tsx`, `video/Published.tsx` |
 | page: object fields, lyric and video sync | `frontend/src/video/ObjectFields.tsx`, `SyncEditor.tsx` + `sync.ts` |
+| word art (object written with words) | `render/wordart.py` (phrases, text stream, sung line), `render/ascii.py: scene_cells`, `assets/words/`, `frontend/src/pages/WordArt.tsx`; `Video.word_art` = lyrics, love or own |
+| part of the video shown (crop frame) | `compose.crop_box`, `frontend/src/video/CropFrame.tsx`; `Video.crop` = x, y, zoom |
 
 ## Three kinds of input
 | | `Video` row | `pipeline.Request` |
@@ -49,7 +53,10 @@ web form / CLI -> `Video` row -> `prepare` job -> user picks clip and style -> `
 `jobs.project_for` translates between the two.
 
 ## Generated objects
-Lookup order: uploaded image, recipe, emoji name (bundled Noto font, offline); unknown words are refused up front.
+Lookup order: uploaded image or .glb model (`object_image` = object.png / object.glb), recipe, bundled model, emoji name (bundled Noto
+font, offline); unknown words are refused up front. A model's steps are its materials (`model3d.steps`).
+"rose, tulips and lily" is a `group` (`Found.parts`, at most 4): `scene.group_clouds` places them in a ring (in a row when
+all are flat) and builds them one after another.
 Images and emoji become a solid relief (outline, shape, colours) that swings; recipes turn fully around. A recipe step
 has `build: grow|draw|pop|drop`, a `share` of the time and `parts` with a `shape`: lathe, ball, gift, cut, spiral, beads.
 The build takes `BUILD` (72 %) of the clip, steps start on beats. Previews squeeze the whole build into their few

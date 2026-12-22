@@ -9,7 +9,7 @@ import tempfile
 from collections import deque
 from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
 
@@ -27,9 +27,11 @@ from .render.codepanel import CodePanel
 from .render.endcard import EndCard
 from .render.hud import SAFE_BOTTOM, SAFE_TOP, HandleTag, Hud, TabBar, Window
 from .render.scene import RAMPS, Scene
+from .render.wordart import WORD_COLUMNS, Caption, stream
 from .styles import Style
 
 log = logging.getLogger(__name__)
+Crop = tuple[float, float, float]  # x, y, zoom
 
 
 @dataclass
@@ -52,6 +54,8 @@ class Clip:
     tag: tuple[float, float] | None = None  # where the handle sits, 0..1 each way; None = its usual place
     object: Found | None = None
     show_tag: bool = True  # off in previews for the web page, which draws a movable one itself
+    crop: Crop | None = None  # the part of the video that is shown; None = config's crop_x and crop_y
+    phrases: list[str] | None = None  # word art: the object is written with these, on the whole screen
 
     @property
     def length(self) -> float:
@@ -67,16 +71,18 @@ def canvas(cfg: Config, mode: str) -> Config:
     return cfg
 
 
-def crop_box(size: tuple[int, int], cfg: Config) -> tuple[int, int, int, int]:
-    """(left, top, right, bottom) of the source area shown in the ASCII panel."""
+def crop_box(size: tuple[int, int], cfg: Config, crop: Crop | None = None) -> tuple[int, int, int, int]:
+    """(left, top, right, bottom) of the source area shown in the ASCII panel. `crop` is the frame chosen on the page:
+    x and y place it, 0..1 of the room left around it, and zoom 2 shows half the width the panel could hold."""
     w, h = size
     c = cfg.ascii
-    if c.fit == "contain":
+    if c.fit == "contain" and not crop:
         return 0, 0, w, h
+    x, y, zoom = crop or (c.crop_x, c.crop_y, 1.0)
     want = cfg.layout.width / cfg.layout.ascii_height
     cw, ch = (round(h * want), h) if w / h > want else (w, round(w / want))
-    cw, ch = min(w, cw) // 2 * 2, min(h, ch) // 2 * 2
-    x, y = round((w - cw) * c.crop_x) // 2 * 2, round((h - ch) * c.crop_y) // 2 * 2
+    cw, ch = max(2, round(min(w, cw) / zoom)) // 2 * 2, max(2, round(min(h, ch) / zoom)) // 2 * 2
+    x, y = round((w - cw) * x) // 2 * 2, round((h - ch) * y) // 2 * 2
     return x, y, x + cw, y + ch
 
 
@@ -98,13 +104,20 @@ class Composer:
         end = cfg.endcard_seconds
         self.env = envelopes.build(clip.analysis, clip.start, self.fps, self.total)
         self.track = envelopes.palette_track(clip.style, self.env)
-
+        self.missing: list[str] = []
+        # word art: the object is written with the phrases, and the line being sung takes the place of its caption
+        self.object = replace(clip.object, caption="") if clip.object and clip.phrases else clip.object
+        words = stream(clip.phrases) if clip.phrases else ""
         letters = "".join(w.text for w in clip.words.words())
-        extra = "".join(dict.fromkeys("".join(RAMPS.values()) + clip.object.caption.upper())) if clip.object else ""
+        extra = "".join(dict.fromkeys("".join(RAMPS.values()) + self.object.caption.upper())) if self.object else ""
         self.ascii = AsciiRenderer(
-            clip.style, self.L.W, self.L.ascii_h, cfg.ascii.columns, cfg.ascii.glyph_aspect,
-            cfg.ascii.temporal_smoothing, letters, extra,
+            clip.style, self.L.W, self.L.ascii_h, WORD_COLUMNS if words else cfg.ascii.columns,
+            cfg.ascii.glyph_aspect, cfg.ascii.temporal_smoothing, letters, extra, words,
         )
+        # the sung line: below the word art, or as subtitles when the picture fills the screen
+        self.caption = Caption(clip.words.clipped(clip.start, clip.end - end), self.L.W, self.L.px(52),
+                               self._low() - self.L.px(10), shade=not words) \
+            if words or clip.lyrics_mode == "full_ascii" else None
         self.endcard = EndCard(self.ascii, cfg.brand.handle, clip.length - end, end) if end else None
         self.scene = self._scene(end) if clip.object else None
         self.hud = Hud(cfg, self.L, clip.style, clip.title, clip.analysis.tempo,
@@ -113,7 +126,6 @@ class Composer:
         if clip.show_tag and (clip.tag or cfg.layout.hud):
             self.tag = HandleTag(cfg, self.L, clip.tag, clip.length - end if clip.tag and end else None)
         self.window = Window(cfg, self.L)
-        self.missing: list[str] = []
         self.full = clip.lyrics_mode == "full_ascii"
         if self.full:
             return
@@ -132,15 +144,21 @@ class Composer:
             cfg.code_panel, self.L, clip.style, lines, rows, self.timeline, self.fps, self.frames, cfg.brand.handle,
         )
 
+    def _low(self) -> int:
+        """The lowest pixel row the object may use: above the handle and the HUD."""
+        bottom = self.L.px(SAFE_BOTTOM if self.clip.lyrics_mode == "full_ascii" else HandleTag.PAD)
+        return self.L.ascii_h - bottom - self.L.px(4 * HandleTag.LINE * self.cfg.layout.hud_font_size)
+
     def _scene(self, endcard: float) -> Scene:
-        """The object, between the top of the picture and the HUD. A short preview shows the whole build, faster."""
-        assert self.clip.object
-        g, full = self.ascii.grid, self.clip.lyrics_mode == "full_ascii"
+        """The object, between the top of the picture and the HUD (and the sung line, in word art). A short preview
+        shows the whole build, faster."""
+        assert self.object
+        g = self.ascii.grid
         seconds = self.frames / self.fps if self.frames < self.total else self.clip.length - endcard
         cell = self.L.ascii_h / g.rows
-        top, bottom = (self.L.px(v) for v in ((SAFE_TOP, SAFE_BOTTOM) if full else (54, HandleTag.PAD)))
-        low = self.L.ascii_h - bottom - self.L.px(4 * HandleTag.LINE * self.cfg.layout.hud_font_size)
-        return Scene(self.clip.object, g.cols, g.rows, g.aspect, seconds, self.env.beat_times,
+        top = self.L.px(SAFE_TOP if self.clip.lyrics_mode == "full_ascii" else 54)
+        low = self.caption.bottom - self.caption.height - self.L.px(20) if self.caption else self._low()
+        return Scene(self.object, g.cols, g.rows, g.aspect, seconds, self.env.beat_times,
                      self.clip.analysis.tempo, self.clip.style.seed, round(top / cell), round(low / cell) - 2)
 
     def frame(self, i: int) -> Frame:
@@ -160,6 +178,8 @@ class Composer:
         out = np.empty((L.H, L.W, 3), np.uint8)
         out[: L.ascii_h] = self.hud.draw(
             self.ascii.compose(cells), f, cells.letters(), self.scene.stats(f.t) if self.scene else "")
+        if self.caption:
+            self.caption.draw(out, f.t)
         if not self.full:
             out[L.ascii_h : L.code_y] = self.tab.render(f, bool(self.endcard and self.endcard.active(f.t)))
             out[L.code_y :] = self.code.render(f)
@@ -171,9 +191,9 @@ class Composer:
 
 def _decoder_args(clip: Clip, cfg: Config, size: tuple[int, int], start: float, seconds: float) -> list[str]:
     w, h = size
-    x0, y0, x1, y1 = crop_box(clip.source_size, cfg)
+    x0, y0, x1, y1 = crop_box(clip.source_size, cfg, clip.crop)
     vf = [f"fps={clip.fps}"]
-    if cfg.ascii.fit == "contain":
+    if cfg.ascii.fit == "contain" and not clip.crop:
         have = clip.source_size[0] / clip.source_size[1]
         want = cfg.layout.width / cfg.layout.ascii_height
         iw = max(2, round(w * min(1, have / want)))

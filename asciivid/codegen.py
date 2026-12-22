@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import ast
+import inspect
+import io
 import logging
 import random
+import textwrap
+import tokenize
 import unicodedata
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import yaml
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
@@ -228,3 +233,69 @@ def llm_statements(spec: ScriptSpec, cfg: CodePanelCfg) -> list[str]:
     except Exception as e:  # optional garnish: the template bank is always good enough
         log.warning("LLM pseudo-code unavailable, using templates: %s", e)
         return []
+
+
+# -- the app's own code ---------------------------------------------------------------------------
+
+
+def real_script(spec: ScriptSpec) -> str:
+    """The real source of what drew this video, as it is in this app. The first function, the one that draws every
+    frame, carries the lyrics as comments between its statements (its own comments are left out, so that only
+    lyrics are there to be found). Long lines are folded to fit the panel."""
+    from . import compose, model3d
+    from .render.ascii import AsciiRenderer
+    from .render.scene import Scene, lathe, relief
+
+    if spec.object:
+        funcs = [Scene._object, Scene._moved, Scene._camera, AsciiRenderer.scene_cells,
+                 {"model": model3d.sample, "recipe": lathe}.get(spec.object.kind, relief)]
+    else:
+        funcs = [AsciiRenderer.to_cells, AsciiRenderer.compose, compose.crop_box]
+    parts = []
+    for i, fn in enumerate(funcs):
+        code = textwrap.dedent(inspect.getsource(fn))
+        if i == 0:
+            code = _with_lyrics(code, spec.lines, spec.max_cols)
+        where = Path(inspect.getfile(fn)).relative_to(ROOT).as_posix()
+        parts.append(f"# {where}\n" + "\n".join(_fold(x, spec.max_cols) for x in code.rstrip().split("\n")))
+    return "\n\n\n".join(parts) + "\n"
+
+
+def _with_lyrics(code: str, lyrics: list[Line], max_cols: int) -> str:
+    """The function without its comments, the lyric lines spread over the gaps before its statements."""
+    comments = [t for t in tokenize.generate_tokens(io.StringIO(code).readline) if t.type == tokenize.COMMENT]
+    rows = code.split("\n")
+    for t in reversed(comments):
+        r, c = t.start[0] - 1, t.start[1]
+        rows[r] = rows[r][:c].rstrip()
+    rows = [r for r, was in zip(rows, code.split("\n"), strict=True) if r.strip() or not was.strip()]
+    code = "\n".join(rows)
+    fn = ast.parse(code).body[0]
+    assert isinstance(fn, ast.FunctionDef)
+    body = fn.body[1:] if isinstance(fn.body[0], ast.Expr) and isinstance(fn.body[0].value, ast.Constant) else fn.body
+    slots = [s.lineno - 1 for s in body] or [len(rows)]
+    notes: dict[int, list[str]] = {}
+    for k, line in enumerate(lyrics):
+        at = slots[k * len(slots) // len(lyrics)]
+        pad = " " * (len(rows[at]) - len(rows[at].lstrip())) if at < len(rows) else "    "
+        notes.setdefault(at, []).extend(f"{pad}# {p}" for p in wrap(line.text, max_cols - len(pad) - 2))
+    return "\n".join(x for i, row in enumerate(rows) for x in [*notes.get(i, []), row])
+
+
+def _fold(line: str, limit: int) -> str:
+    """A line that is too long, broken after a comma or a space outside of strings, the rest indented further."""
+    out = []
+    indent = " " * (len(line) - len(line.lstrip()) + 4)
+    while width(line) > limit:
+        scan = line.replace('"""', "   ").replace("\'\'\'", "   ")  # a docstring may be broken anywhere
+        quote, cut = "", 0
+        for i, ch in enumerate(scan[:limit]):
+            if ch in "'\"" and (not quote or ch == quote):
+                quote = "" if quote else ch
+            elif not quote and i > len(indent) and ch in " (,":
+                cut = i if ch == " " else i + 1
+        if not cut:
+            break
+        out.append(line[:cut].rstrip())
+        line = indent + line[cut:].lstrip()
+    return "\n".join([*out, line])
