@@ -62,7 +62,8 @@ def project_for(video: Video, progress: Any = None) -> Project:
     if video.has_object:  # what was given as the video is only the song
         image = work_dir(video.id) / video.object_image if video.object_image else None
         req = Request("", False, video.title, video.artist, video.lyrics_text, video.source, video.is_url,
-                      Wanted(video.object_text, image, video.object_caption, video.word_art, video.word_art_text),
+                      Wanted(video.object_text, image, video.object_caption, video.word_art, video.word_art_text,
+                             video.object_scene),
                       video.real_code)
         return Project(work_dir(video.id), get_config(), req, progress)
     req = Request(video.source, video.is_url, video.title, video.artist, video.lyrics_text, video.song_source,

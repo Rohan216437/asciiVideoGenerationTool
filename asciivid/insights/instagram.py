@@ -1,4 +1,5 @@
-"""Instagram API with Instagram Login, read-only."""
+"""Instagram API, read-only: with Instagram Login (IG… tokens), or Meta's unified login (EAA… tokens from the
+dashboard, read through graph.facebook.com with the account's id)."""
 
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ log = logging.getLogger(__name__)
 AUTH = "https://www.instagram.com/oauth/authorize"
 TOKEN = "https://api.instagram.com/oauth/access_token"
 GRAPH = "https://graph.instagram.com"
+FACEBOOK = "https://graph.facebook.com"
 SCOPES = "instagram_business_basic,instagram_business_manage_insights"
 
 # Names checked against Meta's media insights reference (plays, impressions and video_views are gone).
@@ -29,6 +31,7 @@ GROUPS = [
     ["reels_skip_rate"],
 ]
 RATE_CODES = {4, 17, 32, 613, 80002}
+PERMISSION_CODES = {10, 200}
 
 
 def auth_url(app_id: str, redirect: str, state: str) -> str:
@@ -57,6 +60,9 @@ def _check(r: httpx.Response) -> dict[str, Any]:
     message = err.get("message") or body.get("error_message") or f"HTTP {r.status_code}"
     if code == 190 or r.status_code == 401:
         raise TokenExpired("The Instagram connection has expired. Connect Instagram again.")
+    if code in PERMISSION_CODES:  # every number would be dropped without a word: the connection must be redone
+        raise TokenExpired(f"Instagram refused: {message}. Give the Meta app the permission "
+                           "instagram_manage_insights, then connect again with a new token.")
     if r.status_code == 429 or code in RATE_CODES or r.status_code >= 500:
         raise RateLimited("Instagram is limiting requests. The app will try again later.")
     raise StudioError(f"Instagram: {message}")
@@ -84,13 +90,21 @@ def refresh(http: httpx.Client, access: str) -> dict[str, Any]:
 
 
 class Instagram:
-    def __init__(self, http: httpx.Client, access: str, version: str = "v23.0") -> None:
-        self.http, self.access, self.base = http, access, f"{GRAPH}/{version}"
+    def __init__(self, http: httpx.Client, access: str, version: str = "v23.0", account: str = "") -> None:
+        facebook = access.startswith("EAA")
+        if facebook and not account:
+            raise StudioError("A token that starts with EAA also needs the Instagram account ID, the number shown "
+                              "next to the account on the Meta page.")
+        self.http, self.access = http, access
+        self.base, self.me = (f"{FACEBOOK}/{version}", account) if facebook else (f"{GRAPH}/{version}", "me")
 
     def _get(self, path: str, **params: Any) -> dict[str, Any]:
         return _check(self.http.get(f"{self.base}/{path}", params={**params, "access_token": self.access}))
 
     def account(self) -> dict[str, str]:
+        if self.me != "me":
+            me = self._get(self.me, fields="id,username")
+            return {"id": me["id"], "name": me.get("username", "")}
         me = self._get("me", fields="user_id,username,account_type")
         return {"id": str(me.get("user_id") or me.get("id", "")), "name": me.get("username", "")}
 
@@ -100,7 +114,7 @@ class Instagram:
             "fields": "id,permalink,shortcode,timestamp,media_product_type,caption,thumbnail_url", "limit": 50}
         seen = 0
         while True:
-            page = self._get("me/media", **params)
+            page = self._get(f"{self.me}/media", **params)
             for m in page.get("data", []):
                 yield m
                 seen += 1

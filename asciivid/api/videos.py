@@ -5,28 +5,42 @@ from __future__ import annotations
 import shutil
 from datetime import timedelta
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, get_args
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from sqlmodel import Session, col, delete, select
 
-from .. import styles
+from .. import objects, styles
 from ..align import postprocess
 from ..clip_pick import classify
-from ..config import get_config
+from ..compose import canvas
+from ..config import LyricsMode, get_config
 from ..data import Line, SongWords, Word, read_json, write_json
 from ..db import Job, MetricSeries, MetricSnapshot, Video, now, session, videos_dir, work_dir
 from ..errors import StudioError
 from ..ingest import check_url, split_title
 from ..insights import service, stats
-from ..jobs import approve, enqueue, preview_name, project_for, suggest
+from ..jobs import OBJECT_STYLE, approve, enqueue, preview_name, project_for, suggest
 from ..render.codepanel import theme_css
-from .schemas import ClipChoice, DetailsIn, LinksIn, LyricsIn, RerollIn, ScriptIn, WordsIn, video_out
+from ..render.hud import HandleTag
+from .schemas import (
+    ClipChoice,
+    DetailsIn,
+    LinksIn,
+    LyricsIn,
+    ObjectIn,
+    RealCodeIn,
+    RerollIn,
+    ScriptIn,
+    WordsIn,
+    video_out,
+)
 
 router = APIRouter(prefix="/videos", tags=["videos"])
 VIDEO_TYPES = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".mpg", ".mpeg", ".ts", ".flv", ".wmv"}
+SONG_TYPES = {".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".oga", ".opus"} | VIDEO_TYPES
 
 
 def db() -> Any:
@@ -52,12 +66,13 @@ def _need(v: Video, *statuses: str) -> None:
         raise HTTPException(409, f"This is not possible while the video is “{v.status.replace('_', ' ')}”.")
 
 
-def _save_upload(file: UploadFile, folder: Path) -> Path:
+def _save_upload(file: UploadFile, folder: Path, song: bool = False) -> Path:
     suffix = Path(file.filename or "").suffix.lower()
-    if suffix not in VIDEO_TYPES:
-        raise StudioError(f"“{suffix or 'This file'}” is not a supported video type. Use mp4, mov, mkv or webm.")
+    if suffix not in (SONG_TYPES if song else VIDEO_TYPES):
+        kind, examples = ("song", "mp3, m4a, wav or flac") if song else ("video", "mp4, mov, mkv or webm")
+        raise StudioError(f"“{suffix or 'This file'}” is not a supported {kind} type. Use {examples}.")
     folder.mkdir(parents=True, exist_ok=True)
-    out = folder / f"upload{suffix}"
+    out = folder / f"{'song-upload' if song else 'upload'}{suffix}"
     with out.open("wb") as f:
         shutil.copyfileobj(file.file, f, 1 << 20)
     if out.stat().st_size == 0:
@@ -72,37 +87,99 @@ def list_videos(s: Db) -> list[dict[str, Any]]:
     return [video_out(v, metrics.get(v.id or 0, {})) for v in s.exec(select(Video).order_by(col(Video.id).desc()))]
 
 
+@router.get("/objects")
+def known_objects(q: str = "") -> dict[str, Any]:
+    """What the app would draw for a text, and what it has 3D recipes for."""
+    return {"found": objects.look_up(q[:200]) if q.strip() else None,
+            "recipes": [r["label"] for r in objects.recipes().values()]
+            + [p.stem.replace("-", " ") for p in sorted(set(objects.models().values()))]}
+
+
+def _check_object(text: str) -> None:
+    if not objects.look_up(text):
+        raise HTTPException(422, f"Nothing is known about “{text}”. Try a simpler word, such as “guitar”, or upload an "
+                                 "image of it.")
+
+
+async def _save_object_image(file: UploadFile, folder: Path) -> str:
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in objects.IMAGE_TYPES | objects.MODEL_TYPES:
+        raise StudioError("This is not a supported file. Use a png, jpg or webp image, or a .glb 3D model.")
+    folder.mkdir(parents=True, exist_ok=True)
+    raw = folder / f"object-upload{suffix}"
+    raw.write_bytes(await file.read())
+    try:
+        return (await run_in_threadpool(objects.save_image, raw, folder / "object.png")).name
+    finally:
+        raw.unlink(missing_ok=True)
+
+
 @router.post("")
 async def create_video(
     s: Db, file: Annotated[UploadFile | None, File()] = None, url: Annotated[str, Form()] = "",
     title: Annotated[str, Form()] = "", artist: Annotated[str, Form()] = "", lyrics: Annotated[str, Form()] = "",
     lyrics_file: Annotated[UploadFile | None, File()] = None, style: Annotated[str, Form()] = "",
+    song_file: Annotated[UploadFile | None, File()] = None, song_url: Annotated[str, Form()] = "",
+    lyrics_mode: Annotated[LyricsMode | None, Form()] = None, object_text: Annotated[str, Form()] = "",
+    object_image: Annotated[UploadFile | None, File()] = None, object_caption: Annotated[str, Form()] = "",
+    word_art: Annotated[Literal["", "lyrics", "love", "own"], Form()] = "",
+    word_art_text: Annotated[str, Form(max_length=20_000)] = "",
 ) -> dict[str, Any]:
-    has_file = bool(file and file.filename)
+    """The sound comes from the video itself, unless a song file or link is given as well. With an object, the ASCII
+    part shows that instead, and the video (or a plain song) is only heard."""
+    has_file, has_song_file = bool(file and file.filename), bool(song_file and song_file.filename)
     if has_file == bool(url.strip()):
         raise HTTPException(422, "Give either a video file or a link.")
+    object_text, has_image = " ".join(object_text.split())[:200], bool(object_image and object_image.filename)
+    has_object = bool(object_text or has_image)
+    if has_object and (has_song_file or song_url.strip()):
+        raise HTTPException(422, "With a generated object there is only one song: give it as the file or link.")
+    if object_text and not has_image:
+        _check_object(object_text)
+    if word_art and not has_object:
+        raise HTTPException(422, "Word art needs an object to write the words on.")
+    if word_art == "own" and not word_art_text.strip():
+        raise HTTPException(422, "Write the words, one phrase per line.")
+    if has_object:
+        style = style or OBJECT_STYLE
+    if has_song_file and song_url.strip():
+        raise HTTPException(422, "Give either a song file or a song link, not both.")
     style = style or get_config().styles.default
     if style != "auto" and style not in styles.presets():
         raise HTTPException(422, f"Unknown style “{style}”.")
     if lyrics_file and lyrics_file.filename:
         raw = await lyrics_file.read(2_000_000)
         lyrics = raw.decode("utf-8-sig", errors="replace")
-    v = Video(title=title.strip(), artist=artist.strip(), lyrics_text=lyrics, style_request=style)
+    v = Video(title=title.strip(), artist=artist.strip(), lyrics_text=lyrics, style_request=style,
+              lyrics_mode="full_ascii" if word_art else lyrics_mode or get_config().code_panel.lyrics_mode,
+              object_text=object_text, object_scene=objects.pick_scene(objects.split(object_text)[1]),
+              object_caption=" ".join(object_caption.split())[:40], word_art=word_art,
+              word_art_text=word_art_text.strip() if word_art == "own" else "")
     if not has_file:
         v.source, v.is_url = check_url(url), True
+    if song_url.strip():
+        v.song_source, v.song_is_url = check_url(song_url), True
     s.add(v)
     s.commit()
-    if has_file and file:
-        try:
-            v.source = str(await run_in_threadpool(_save_upload, file, work_dir(v.id or 0)))
-        except Exception:
-            s.delete(v)
-            s.commit()
-            raise
-        if not v.title:
-            found_artist, v.title = split_title(Path(file.filename or "").stem.replace("_", " "))
-            v.artist = v.artist or found_artist
-        s.add(v)
+    folder = work_dir(v.id or 0)
+    try:
+        if has_file and file:
+            v.source = str(await run_in_threadpool(_save_upload, file, folder, has_object))
+        if has_image and object_image:
+            v.object_image = await _save_object_image(object_image, folder)
+        if has_song_file and song_file:
+            v.song_source = str(await run_in_threadpool(_save_upload, song_file, folder, True))
+    except Exception:
+        s.delete(v)
+        s.commit()
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    # the name of the file that is heard; with links it comes from the download
+    heard = song_file if has_song_file else file if has_file and not v.song_source else None
+    if heard and not v.title:
+        found_artist, v.title = split_title(Path(heard.filename or "").stem.replace("_", " "))
+        v.artist = v.artist or found_artist
+    s.add(v)
     enqueue(s, v, "prepare")
     return video_out(v)
 
@@ -150,8 +227,20 @@ def clip_data(v: Vid) -> dict[str, Any]:
     peaks = read_json(p.path("peaks.json")) if p.path("peaks.json").exists() else {"duration": an.duration, "peaks": []}
     return {
         "duration": an.duration, "tempo": an.tempo, "peaks": peaks["peaks"], "downbeats": an.downbeats,
+        "beats": an.beats, "vocals": [round(x, 2) for x in an.vocals], "hop": an.hop,
+        "has_video": p.path("sync.mp4").exists(),
+        "cuts": read_json(p.path("cuts.json")) if p.path("cuts.json").exists() else [],
         "candidates": read_json(p.path("candidates.json")), "words": p.words().to_dict(),
         "has_audio": p.path("audio.m4a").exists(), "endcard": cfg.endcard_seconds,
+        "video_duration": p.media()["duration"],
+        # what the crop frame on the page needs: the panel's shape per layout and the usual place of the frame
+        "panel": {m: canvas(cfg, m).layout.width / canvas(cfg, m).layout.ascii_height for m in get_args(LyricsMode)},
+        "crop": [cfg.ascii.crop_x, cfg.ascii.crop_y],
+        "tag": {
+            "text": f"@{cfg.brand.handle}", "size": cfg.layout.hud_font_size / cfg.layout.width,
+            "pad": HandleTag.PAD / cfg.layout.width, "line": HandleTag.LINE,
+            "default": {m: HandleTag.default(canvas(cfg, m)) if cfg.layout.hud else None for m in get_args(LyricsMode)},
+        },
         "min_length": min(cfg.clip.min_length, an.duration), "max_length": min(cfg.clip.max_length, an.duration),
     }
 
@@ -221,6 +310,38 @@ def reroll(v: Vid, s: Db, body: RerollIn) -> dict[str, Any]:
     return video_out(v)
 
 
+@router.put("/{video_id}/object")
+def change_object(v: Vid, s: Db, body: ObjectIn) -> dict[str, Any]:
+    """Draw something else. Only the pictures are made again. An empty text keeps an uploaded image."""
+    _need(v, "awaiting_clip")
+    text = " ".join(body.text.split())
+    if not v.has_object:
+        raise HTTPException(409, "This video shows its own picture.")
+    if text != v.object_text or not v.object_image:
+        if text or not v.object_image:
+            _check_object(text)
+            v.object_image = ""
+        v.object_text, v.object_scene = text, objects.pick_scene(objects.split(text)[1])
+    v.object_caption = " ".join(body.caption.split())
+    v.suggestions = [x | {"file": ""} for x in v.suggestions]
+    s.add(v)
+    enqueue(s, v, "styles")
+    return video_out(v)
+
+
+@router.put("/{video_id}/code")
+def change_code(v: Vid, s: Db, body: RealCodeIn) -> dict[str, Any]:
+    """Show this app's real code in the code panel, or the script written for the song. Only the pictures are made
+    again; a script edited by hand is replaced."""
+    _need(v, "awaiting_clip")
+    if body.real != v.real_code:
+        v.real_code = body.real
+        v.suggestions = [x | {"file": ""} for x in v.suggestions]
+        s.add(v)
+        enqueue(s, v, "styles")
+    return video_out(v)
+
+
 @router.post("/{video_id}/preview")
 def preview(v: Vid, s: Db, body: ClipChoice) -> dict[str, Any]:
     _need(v, "awaiting_clip")
@@ -228,7 +349,12 @@ def preview(v: Vid, s: Db, body: ClipChoice) -> dict[str, Any]:
     p = project_for(v)
     # the words and a hand-edited script change the picture too
     stamp = [p.path(n).stat().st_mtime_ns for n in ("words.json", "code_panel.py") if p.path(n).exists()]
-    payload = body.model_dump() | {"stamp": stamp}
+    stamp += [v.object_text, v.object_image, v.object_caption, v.word_art, v.word_art_text] if v.has_object else []
+    stamp += [v.object_scene] if v.object_scene else []
+    stamp += ["real code"] if v.real_code else []
+    stamp += ["subtitles"] if body.lyrics_mode == "full_ascii" else []  # previews made before there were any
+    # previews come without the handle: the page draws it on top, so moving it needs no new preview
+    payload = body.model_dump(exclude={"tag_x", "tag_y"}) | {"stamp": stamp}
     name = preview_name(payload)
     if p.path(name).exists():
         return {"file": name, "job": None}
@@ -251,9 +377,11 @@ def generate_script(v: Vid, body: ClipChoice) -> dict[str, Any]:
     """The code panel for this clip, kept as edited if it was edited."""
     _need(v, "awaiting_clip", "ready", "failed")
     _check_clip(v, body, exact=False)
+    if body.lyrics_mode == "full_ascii":
+        raise HTTPException(409, "A full-screen picture has no code panel.")
     p = project_for(v)
     style = styles.resolve(body.style, body.seed)
-    text = p.script(round(body.start, 3), round(body.end, 3), style, body.lyrics_mode)
+    text = p.script(round(body.start, 3), round(body.end, 3), style, body.lyrics_mode, crop=body.crop)
     return {"script": text, "edited": read_json(p.path("code_panel.json"))["edited"], "theme": theme_css(style)}
 
 
@@ -285,7 +413,8 @@ def reset_script(v: Vid) -> dict[str, bool]:
 def approve_clip(v: Vid, s: Db, body: ClipChoice) -> dict[str, Any]:
     _need(v, "awaiting_clip")
     _check_clip(v, body)
-    approve(s, v, body.start, body.end, body.style, body.seed, body.lyrics_mode)
+    approve(s, v, body.start, body.end, body.style, body.seed, body.lyrics_mode, body.video_start,
+            body.tag, body.crop)
     return video_out(v)
 
 
@@ -323,7 +452,7 @@ def reopen(v: Vid, s: Db) -> dict[str, Any]:
     p = project_for(v)
     if not p.path("candidates.json").exists():
         raise HTTPException(409, "The analysis has not finished, so there is nothing to choose from yet. Press retry.")
-    if not v.is_url and not p.source_file():
+    if not v.is_url and not (p.path("song.mka").exists() if v.has_object else p.source_file()):
         raise HTTPException(409, "The original upload was deleted after the render. Upload it again first.")
     v.status, v.error = "queued", ""
     s.add(v)
@@ -337,13 +466,27 @@ async def upload_again(v: Vid, s: Db, file: UploadFile) -> dict[str, Any]:
     _need(v, "ready", "failed")
     folder = work_dir(v.id or 0)
     old = v.duration
-    path = await run_in_threadpool(_save_upload, file, folder)
-    from ..media import probe
+    path = await run_in_threadpool(_save_upload, file, folder, v.has_object)
+    from ..media import probe, probe_sound
 
-    if old and abs(probe(path).duration - old) > 1.0:
+    if old and not v.song_source and abs((probe_sound if v.has_object else probe)(path).duration - old) > 1.0:
         path.unlink()
         raise StudioError("This file has a different length from the original, so the word timings would not fit.")
     v.source, v.is_url = str(path), False
+    v.status, v.error = "queued", ""
+    s.add(v)
+    enqueue(s, v, "prepare")
+    return video_out(v)
+
+
+@router.post("/{video_id}/song")
+async def upload_song(v: Vid, s: Db, file: UploadFile) -> dict[str, Any]:
+    """The separate song as a file, after its link could not be downloaded."""
+    _need(v, "failed")
+    if not v.song_source or project_for(v).is_done("song"):
+        raise HTTPException(409, "This video already has its song.")
+    v.song_source = str(await run_in_threadpool(_save_upload, file, work_dir(v.id or 0), True))
+    v.song_is_url = False
     v.status, v.error = "queued", ""
     s.add(v)
     enqueue(s, v, "prepare")
@@ -368,6 +511,7 @@ def publish(v: Vid, s: Db, body: LinksIn) -> dict[str, Any]:
     if v.output:
         (videos_dir() / v.output).unlink(missing_ok=True)
     v.output, v.size = "", 0
+    (work_dir(v.id or 0) / "song.mka").unlink(missing_ok=True)  # was only kept for another render
     s.add(v)
     s.commit()
     return video_out(v) | {"notes": notes}
@@ -390,6 +534,9 @@ def caption(v: Vid) -> dict[str, str]:
     text = b.caption_template
     for key, value in {"title": v.title, "artist": v.artist or "unknown artist", "handle": b.handle}.items():
         text = text.replace("{" + key + "}", value)
+    found = objects.find(project_for(v).req.object) if v.has_object else None
+    if found and found.credit:  # CC BY: the model's author must be named
+        text = f"{text.strip()}\n\n3D model: {found.credit}"
     return {"caption": text.strip()}
 
 
@@ -431,6 +578,12 @@ def cover(v: Vid) -> FileResponse:
 @router.get("/{video_id}/audio.m4a")
 def audio(v: Vid) -> FileResponse:
     return _file(work_dir(v.id or 0) / "audio.m4a", "audio/mp4")
+
+
+@router.get("/{video_id}/sync.mp4")
+def sync_copy(v: Vid) -> FileResponse:
+    """The light copy of the source video that the sync editor plays."""
+    return _file(work_dir(v.id or 0) / "sync.mp4", "video/mp4")
 
 
 @router.get("/{video_id}/video.mp4")

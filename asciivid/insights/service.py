@@ -63,7 +63,7 @@ def connect_youtube(s: Session, code: str) -> Connection:
         return _store(s, "youtube", tokens, youtube.YouTube(h, tokens["access"]).channel())
 
 
-def connect_instagram(s: Session, code: str = "", token: str = "") -> Connection:
+def connect_instagram(s: Session, code: str = "", token: str = "", account: str = "") -> Connection:
     """From an OAuth code, or from a long-lived token generated in the Meta app dashboard."""
     app_id, secret = credentials("instagram")
     cfg = get_config().insights
@@ -72,8 +72,8 @@ def connect_instagram(s: Session, code: str = "", token: str = "") -> Connection
             tokens: dict[str, Any] = {"access": token.strip(), "expires": now() + timedelta(days=59)}
         else:
             tokens = instagram.exchange_code(h, app_id, secret, cfg.instagram_redirect_uri, code)
-        account = instagram.Instagram(h, tokens["access"], cfg.instagram_api_version).account()
-        return _store(s, "instagram", tokens, account)
+        found = instagram.Instagram(h, tokens["access"], cfg.instagram_api_version, account.strip()).account()
+        return _store(s, "instagram", tokens, found)
 
 
 def _expired(s: Session, c: Connection, message: str) -> None:
@@ -92,7 +92,9 @@ def _tokens(s: Session, c: Connection, h: httpx.Client) -> dict[str, Any]:
     elif c.platform == "instagram" and left < timedelta(days=30):
         if left <= timedelta(0):
             raise TokenExpired("The Instagram connection has expired. Connect Instagram again.")
-        if not c.refreshed_at or now() - c.refreshed_at > timedelta(hours=25):
+        # shortcut: EAA tokens are not renewed (that needs the app secret); paste a new one when it runs out
+        due = not c.refreshed_at or now() - c.refreshed_at > timedelta(hours=25)
+        if due and not tokens["access"].startswith("EAA"):
             try:
                 fresh = instagram.refresh(h, tokens["access"])
             except StudioError as e:
@@ -124,7 +126,8 @@ def with_client(s: Session, platform: str, use: Callable[[Any], T], force: bool 
             if platform == "youtube":
                 client: Any = youtube.YouTube(h, tokens["access"], tokens.get("uploads", ""))
             else:
-                client = instagram.Instagram(h, tokens["access"], get_config().insights.instagram_api_version)
+                client = instagram.Instagram(h, tokens["access"], get_config().insights.instagram_api_version,
+                                             c.account_id)
             out = use(client)
     except TokenExpired as e:
         _expired(s, c, str(e))

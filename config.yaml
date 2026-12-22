@@ -59,6 +59,11 @@ code_panel:
   llm_pseudocode: false         # let an LLM write the pseudo-code (needs the llm extra + a key in .env)
   llm_model: claude-opus-5-5
 
+objects:                        # generated objects
+  scene_llm: true               # "spaceship : moving into space": Gemini reads the words after the colon once, when
+                                # the object is saved (GEMINI_API_KEY in .env); false or no key = keywords
+  scene_model: gemini-flash-lite-latest
+
 endcard:
   enabled: true
   duration: 3.0                 # counted inside the clip length

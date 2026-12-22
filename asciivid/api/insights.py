@@ -105,7 +105,7 @@ def instagram_code(s: Db, body: CodeIn) -> dict[str, Any]:
 
 @router.post("/connections/instagram/token")
 def instagram_token(s: Db, body: TokenIn) -> dict[str, Any]:
-    service.connect_instagram(s, token=body.token)
+    service.connect_instagram(s, token=body.token, account=body.account)
     return _connection(s, "instagram")
 
 

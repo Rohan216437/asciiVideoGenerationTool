@@ -92,6 +92,11 @@ class CodePanelCfg(Section):
     llm_model: str = "claude-opus-5-5"
 
 
+class ObjectsCfg(Section):
+    scene_llm: bool = True  # Gemini reads the prompt after "spaceship :" (GEMINI_API_KEY); off = keywords only
+    scene_model: str = "gemini-flash-lite-latest"
+
+
 class EndcardCfg(Section):
     enabled: bool = True
     duration: float = Field(3.0, ge=1.5, le=10)
@@ -188,6 +193,7 @@ class Config(Section):
     layout: LayoutCfg = LayoutCfg()
     ascii: AsciiCfg = AsciiCfg()
     code_panel: CodePanelCfg = CodePanelCfg()
+    objects: ObjectsCfg = ObjectsCfg()
     endcard: EndcardCfg = EndcardCfg()
     clip: ClipCfg = ClipCfg()
     styles: StylesCfg = StylesCfg()

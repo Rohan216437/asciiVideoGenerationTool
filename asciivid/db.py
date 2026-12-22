@@ -41,6 +41,7 @@ class Video(SQLModel, table=True):
     object_caption: str = ""
     word_art: str = ""  # the object is written with words: lyrics, love or own; empty = drawn in characters
     word_art_text: str = ""  # own words, one phrase per line
+    object_scene: str = ""  # objects.SCENES key, chosen from the prompt when the object was saved
     lyrics_text: str = ""
     lyrics_source: str = ""
     duration: float = 0

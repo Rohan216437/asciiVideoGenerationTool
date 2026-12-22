@@ -38,8 +38,11 @@ class Style(BaseModel):
     description: str = ""
     charset: str  # light to dense. "{letters}" = built from the song's own lyrics
     sort_charset: bool = False  # order by measured ink instead of trusting the list
+    strokes: float = Field(0.0, ge=0, le=1)  # how readily | / \\ - replace the ramp to follow lines; 0 = never
+    materials: bool = False  # generated objects: each material has its own characters instead of the charset
     jitter: float = 0.0  # 0..1, random spread along the ramp (for letter and digit styles)
-    color_mode: Literal["full", "mono", "duotone", "palette"] = "full"
+    # source = the video's own colours, untouched; full = its hues, brightened and moving with the music
+    color_mode: Literal["source", "full", "mono", "duotone", "palette"] = "full"
     palettes: list[Palette] = Field(min_length=1)
     background: str = "#0b0d10"
     paper: bool = False  # light background: dark areas become dense characters
@@ -82,7 +85,7 @@ def resolve(name: str, seed: int) -> Style:
     r = random.Random(f"{name}:{seed}")
     s.seed = seed
     # monochrome and paper looks keep their identity; colourful ones may wander further
-    reach = 0 if s.color_mode == "mono" or s.paper else 24 if s.color_mode == "palette" else 12
+    reach = 0 if s.color_mode in ("mono", "source") or s.paper else 24 if s.color_mode == "palette" else 12
     s.hue_offset = round(r.uniform(-reach, reach), 1)
     if s.color_mode != "full":
         for p in s.palettes:

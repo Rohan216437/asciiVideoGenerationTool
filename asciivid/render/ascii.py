@@ -6,6 +6,7 @@ array lookups only, so no text is ever drawn per character.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import cv2
@@ -17,8 +18,25 @@ from ..colors import LUMA, gradient, hue_matrix, rgb
 from ..frame import Frame
 from ..styles import Style
 from . import effects as fx
+from .scene import NAMES, RAMPS, SKY, Scene
 
 SUPER = 4  # source pixels per cell column/row that ffmpeg hands us
+SUPER_STROKES = 8  # the same for styles that follow lines: fine texture must survive to show its direction
+
+# Characters that follow the lines of the picture, each from faint to strong.
+STROKES = (
+    (("-", "Regular"), ("-", "ExtraBold"), ("=", "ExtraBold")),
+    (("\\", "Regular"), ("\\", "Bold"), ("\\", "ExtraBold")),
+    (("|", "Regular"), ("|", "Bold"), ("|", "ExtraBold")),
+    (("/", "Regular"), ("/", "Bold"), ("/", "ExtraBold")),
+)
+STROKE_LEVELS = len(STROKES[0])
+# Where one gives way to the next: degrees from the horizontal, clockwise, as seen on the finished picture.
+# The diagonals get the widest share, because a row of them can step along gentle slopes too.
+STROKE_LIMITS = (18, 78, 102, 162)
+WORD_SPEED = 2.5  # characters per second the text of word art moves along
+EDGE = 0.004  # squared brightness change per source pixel of a distinct edge
+GLARE = 0.0006  # squared brightness change per source pixel below which a bright area counts as flat
 
 
 @dataclass
@@ -51,14 +69,17 @@ class Grid:
 
 
 class Atlas:
-    def __init__(self, charset: str, grid: Grid, weight: str, cell_fill: float) -> None:
+    """Alpha masks of the ramp, followed by `extra` (character, weight) pairs that are not part of it."""
+
+    def __init__(self, charset: str, grid: Grid, weight: str, cell_fill: float,
+                 extra: Sequence[tuple[str, str]] = (), blank_fill: float = 0.5) -> None:
         self.charset = charset
         w, h = grid.cell_w, grid.cell_h
         big = 4  # draw large, shrink once: crisp at tiny cell sizes
-        path = str(fonts.font_path("JetBrainsMono", weight))
         size = max(4, round(w * big / 0.6))
         masks = []
-        for ch in charset:
+        for ch, face_weight in [*((c, weight) for c in charset), *extra]:
+            path = str(fonts.font_path("JetBrainsMono", face_weight))
             im = Image.new("L", (w * big, h * big), 0)
             face = fonts.runs(ch, path)[0][1] if not ch.isspace() else path
             f = fonts.load(face, size)
@@ -69,12 +90,12 @@ class Atlas:
             ImageDraw.Draw(im).text((w * big / 2, y), ch, font=f, fill=255, anchor="ms")
             masks.append(np.asarray(im.resize((w, h), Image.Resampling.BOX)))
         self.masks = np.stack(masks).astype(np.uint8)
-        self.ink = self.masks.reshape(len(masks), -1).mean(1) / 255
+        self.ink = self.masks[: len(charset)].reshape(len(charset), -1).mean(1) / 255
         # colour behind the glyph, so the picture reads even where characters are thin
         filled = self.masks.astype(np.float32) / 255
         self.flat = np.round((cell_fill + (1 - cell_fill) * filled) * 255).astype(np.uint8)
         blank = [i for i, c in enumerate(charset) if c.isspace()]
-        self.flat[blank] = round(cell_fill * 0.5 * 255)
+        self.flat[blank] = round(cell_fill * blank_fill * 255)  # `blank_fill`: share of it behind empty cells
         self.flat = self.flat.reshape(-1)
         self.cell_px = w * h
 
@@ -88,8 +109,11 @@ def letters_ramp(text: str) -> str:
 class AsciiRenderer:
     def __init__(
         self, style: Style, width: int, height: int, columns: int = 140, glyph_aspect: float = 1.75,
-        smoothing: float = 0.35, letters: str = "",
+        smoothing: float = 0.35, letters: str = "", extra: str = "", words: str = "",
     ) -> None:
+        """`extra`: characters a generated object needs besides the style's own. `words`: text that a generated
+        object is written with instead of the style's characters (word art)."""
+        extra = "".join(dict.fromkeys(extra + words))
         self.style = style
         self.smoothing = smoothing
         self.grid = Grid(width, height, style.columns or columns, glyph_aspect)
@@ -97,12 +121,21 @@ class AsciiRenderer:
         charset = "".join(dict.fromkeys(charset))  # unique, order kept
         if not charset.startswith(" "):
             charset = " " + charset
-        atlas = Atlas(charset, self.grid, style.weight, style.cell_fill)
+        blank_fill = 1.0 if style.color_mode == "source" else 0.5  # there, a gap must not darken the colour
+        atlas = Atlas(charset, self.grid, style.weight, style.cell_fill, blank_fill=blank_fill)
         if style.sort_charset:
             charset = " " + "".join(charset[i] for i in np.argsort(atlas.ink, kind="stable") if charset[i] != " ")
-            atlas = Atlas(charset, self.grid, style.weight, style.cell_fill)
+            atlas = Atlas(charset, self.grid, style.weight, style.cell_fill, blank_fill=blank_fill)
+        if style.strokes or extra:
+            glyphs = [glyph for glyphs in STROKES for glyph in glyphs] if style.strokes else []
+            self.extra = {c: len(charset) + len(glyphs) + i for i, c in enumerate(extra)}
+            glyphs += [(c, "Bold") for c in extra]
+            atlas = Atlas(charset, self.grid, style.weight, style.cell_fill, glyphs, blank_fill)
         self.atlas = atlas
         self.n = len(charset)
+        self.words = np.array([self.extra[c] for c in words], np.int32) if words else None
+        # characters cover only part of a cell; this makes up for the light lost between them
+        self._lift = 255 / float(atlas.flat.reshape(-1, atlas.cell_px)[: self.n].mean())
         self.effects = fx.build(style.effects, self.grid, style.seed)
         r = np.random.default_rng(style.seed & 0xFFFFFFFF)
         self.noise = r.uniform(-1, 1, (self.grid.rows, self.grid.cols)).astype(np.float32)
@@ -112,11 +145,13 @@ class AsciiRenderer:
         self._anchor = self._palette_index() if style.color_mode == "palette" else None
         self._lum: np.ndarray | None = None
         self._levels: tuple[float, float] | None = None
+        self._flow: np.ndarray | None = None
 
     @property
     def source_size(self) -> tuple[int, int]:
         """(width, height) the source frames must have."""
-        return self.grid.cols * SUPER, self.grid.rows * SUPER
+        n = SUPER_STROKES if self.style.strokes else SUPER
+        return self.grid.cols * n, self.grid.rows * n
 
     # -- picture to cells ----------------------------------------------------------------
 
@@ -152,7 +187,8 @@ class AsciiRenderer:
             src = cv2.warpAffine(src, m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         cell = cv2.resize(src, (g.cols, g.rows), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
 
-        lum = self._auto_levels(cell @ LUMA)
+        # with the video's own colours, pure red and blue need dense characters too, or they turn dark
+        lum = self._auto_levels(cell.max(-1) if s.color_mode == "source" else cell @ LUMA)
         if s.detail:
             lum = lum + s.detail * (lum - cv2.GaussianBlur(lum, (0, 0), 3.0))
         lum = np.clip((lum - 0.5) * s.contrast + 0.5, 0, 1) ** s.gamma
@@ -173,15 +209,51 @@ class AsciiRenderer:
         chars = np.clip((level * (self.n - 1) + 0.5).astype(np.int32), 0, self.n - 1)
 
         # the darkest cells thin out to a scatter of faint characters instead of a solid sheet
-        chars[(ink < 0.06) & (self.noise > 0.1 + 8 * ink)] = 0
+        thin = (ink < 0.06) & (self.noise > 0.1 + 8 * ink)
+        if s.strokes:
+            chars = self._follow_lines(chars, src, ink, level)
+        chars[thin] = 0
 
         color = self._color(cell, lum, f)
         for e in self.effects:
             chars, color = e.geometry(chars, color, f)
         return Cells(chars, color)
 
+    def _follow_lines(self, chars: np.ndarray, src: np.ndarray, ink: np.ndarray, level: np.ndarray) -> np.ndarray:
+        """Swap ramp characters for | / \\ - wherever the picture has a direction.
+
+        The direction comes from the structure tensor. Wider neighbourhoods are mixed in weakly, so a clear line
+        decides for itself while a smooth area takes over the direction of what is around it.
+        """
+        g = self.grid
+        grey = cv2.cvtColor(src, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255
+        dx = cv2.Scharr(grey, cv2.CV_32F, 1, 0, scale=1 / 32)
+        dy = cv2.Scharr(grey, cv2.CV_32F, 0, 1, scale=1 / 32 / g.aspect)  # source pixels are as tall as cells
+        tensor = cv2.resize(cv2.merge((dx * dx, dx * dy, dy * dy)), (g.cols, g.rows), interpolation=cv2.INTER_AREA)
+        if self._flow is not None and self.smoothing:  # keeps still areas from flickering between characters
+            tensor = self.smoothing * self._flow + (1 - self.smoothing) * tensor
+        self._flow = tensor
+        near = cv2.GaussianBlur(tensor, (0, 0), 0.7, sigmaY=0.7 / g.aspect)
+        mid = cv2.GaussianBlur(tensor, (0, 0), 2.5, sigmaY=2.5 / g.aspect)
+        wide = cv2.GaussianBlur(tensor, (0, 0), 8.0, sigmaY=8.0 / g.aspect)
+        xx, xy, yy = cv2.split(near + 0.2 * mid + 0.04 * wide)
+        energy = xx + yy
+        clear = np.sqrt((xx - yy) ** 2 + 4 * xy * xy) / (energy + 1e-5)  # 0 = no direction, 1 = one direction only
+        angle = np.degrees(0.5 * np.arctan2(2 * xy, xx - yy)) + 90  # lines run across the gradient
+
+        which = np.digitize(angle % 180, STROKE_LIMITS) % len(STROKES)
+        strength = np.clip(level * STROKE_LEVELS, 0, STROKE_LEVELS - 1).astype(np.int32)
+        # bright flat spots keep the dense end of the ramp, which is what makes highlights stand out
+        calm = cv2.GaussianBlur(tensor, (0, 0), 2.0, sigmaY=2.0 / g.aspect)
+        glare = (ink > 0.8) & (calm[..., 0] + calm[..., 2] < GLARE)
+        pickiness = 1 - self.style.strokes
+        follow = (clear >= pickiness) & (near[..., 0] + near[..., 2] >= EDGE * pickiness) & ~glare
+        return np.where(follow, self.n + which * STROKE_LEVELS + strength, chars).astype(np.int32)
+
     def _color(self, cell: np.ndarray, lum: np.ndarray, f: Frame) -> np.ndarray:
         s = self.style
+        if s.color_mode == "source":  # one factor for all three channels, small enough that none of them clips
+            return cell * np.minimum(self._lift, 1 / np.maximum(cell.max(-1, keepdims=True), 1e-3)) * 255
         value = s.floor + (1 - s.floor) * lum
         if s.color_mode == "full":
             peak = cell.max(-1, keepdims=True)
@@ -210,6 +282,47 @@ class AsciiRenderer:
         q = np.clip(tone * 32, 0, 31).astype(np.int32)
         idx = self._anchor[q[..., 0] * 1024 + q[..., 1] * 32 + q[..., 2]]
         return f.colors[idx] * (0.45 + 0.55 * value[..., None])
+
+    # -- generated object to cells ---------------------------------------------------------
+
+    def scene_cells(self, scene: Scene, f: Frame) -> Cells:
+        """Like `to_cells`, but the scene already knows what is where. The style adds effects and colours."""
+        s = self.style
+        pic = scene.draw(f, sum(e.zoom(f) for e in self.effects))
+        chars = np.zeros(pic.ramp.shape, np.int32)
+        there = (pic.ramp >= 0) | (pic.fixed >= 0)
+        lum = pic.level
+        for e in self.effects:
+            lum = e.luma(lum, f)
+        lum = np.where(there, np.clip(lum, 0, 1), 0)
+        gain = ((0.4 + lum) / (0.4 + pic.level))[..., None]
+        level = np.clip(lum + sum(e.density(f) for e in self.effects), 0, 1)
+        for k, name in enumerate(NAMES):
+            here = pic.ramp == k
+            if k > SKY + 1 and name != "ray" and self.words is not None:
+                # word art: the text runs along the rows of the screen, so it reads, and drifts slowly to the left
+                spot = np.nonzero(here.ravel())[0]
+                chars.reshape(-1)[spot] = self.words[(spot + int(f.t * WORD_SPEED)) % len(self.words)]
+                continue
+            if k > SKY + 2 and not s.materials and name != "ray":  # the object in the characters of the style
+                chars[here] = 1 + np.round(level[here] * (self.n - 2)).astype(np.int32)
+                continue
+            table = np.array([self.extra[c] for c in RAMPS[name]])
+            fine = pic.level if k <= SKY + 1 or name == "ray" else level
+            chars[here] = table[np.round(fine[here] * (len(table) - 1)).astype(int)]
+        named = np.array([self.extra[c] for c in scene.caption_glyphs] or [0])
+        typed = pic.fixed >= 0
+        chars[typed] = named[pic.fixed[typed]]
+
+        rgb_ = np.clip(pic.color * np.where(typed[..., None], 1, gain), 0, 1).astype(np.float32)
+        if s.color_mode == "source":
+            color = rgb_ * 255
+        else:
+            value = np.where(there, np.clip(rgb_ @ LUMA * 1.25, 0, 1), 0).astype(np.float32)
+            color = self._color(rgb_, 1 - value if s.paper else value, f)
+        for e in self.effects:
+            chars, color = e.geometry(chars, color.astype(np.float32), f)
+        return Cells(chars, color.astype(np.float32))
 
     # -- cells to pixels -------------------------------------------------------------------
 

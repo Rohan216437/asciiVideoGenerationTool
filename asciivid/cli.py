@@ -34,7 +34,7 @@ def cmd_render(a: argparse.Namespace) -> None:
     from .clip_pick import classify
     from .ingest import split_title
     from .jobs import OBJECT_STYLE
-    from .objects import Wanted, save_image
+    from .objects import Wanted, pick_scene, save_image, split
     from .pipeline import Project, Request
     from .text import dashed, output_name
 
@@ -82,7 +82,8 @@ def cmd_render(a: argparse.Namespace) -> None:
             work.mkdir(parents=True, exist_ok=True)
             image = save_image(Path(a.object_image).expanduser(), work / "object.png")
         request = Request("", False, title, artist, text, source, is_url,
-                          Wanted(a.object or "", image, a.caption or ""), a.real_code)
+                          Wanted(a.object or "", image, a.caption or "", scene=pick_scene(split(a.object or "")[1])),
+                          a.real_code)
     project = Project(work, cfg, request, _progress)
     candidates = project.prepare()
     print()

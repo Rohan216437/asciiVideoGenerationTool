@@ -55,6 +55,9 @@ web form / CLI -> `Video` row -> `prepare` job -> user picks clip and style -> `
 ## Generated objects
 Lookup order: uploaded image or .glb model (`object_image` = object.png / object.glb), recipe, bundled model, emoji name (bundled Noto
 font, offline); unknown words are refused up front. A model's steps are its materials (`model3d.steps`).
+"spaceship : flying through space": the words after the colon pick a scene (`objects.SCENES`, now only `flight`), by
+Gemini once when the object is saved (`pick_scene`, stored in `Video.object_scene`), keywords without a key; `Scene.away`,
+`_warp`, `_planets` draw it after the build.
 "rose, tulips and lily" is a `group` (`Found.parts`, at most 4): `scene.group_clouds` places them in a ring (in a row when
 all are flat) and builds them one after another.
 Images and emoji become a solid relief (outline, shape, colours) that swings; recipes turn fully around. A recipe step

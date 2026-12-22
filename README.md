@@ -91,6 +91,10 @@ the sound and the lyrics are used from it.
   Each material is one build step, lowest first: a big single part (a stem) grows upwards, many similar parts (petals)
   pop up one after another. Compressed models (Draco, meshopt) are refused; export them again as a plain .glb.
 
+- **A scene after a colon:** "spaceship : moving into the space universe". After it is built, the object flies on
+  through space: the ground falls away, stars stream past and planets drift by. Claude reads the words once, when you
+  save (Gemini, with `GEMINI_API_KEY` in `.env`; `objects.scene_llm` in `config.yaml` turns it off). Without a key, words
+  such as space, fly or universe choose it. Flight is the only scene so far; it works in letters and in word art.
 - **Several together:** "rose, tulips and lily" (also `&`, `+`, up to 4). They stand side by side like a bouquet, turn
   together, and are built one after another. Works in letters and in word art.
 
