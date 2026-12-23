@@ -1,0 +1,35 @@
+def turn(points, angle):  # around the upright axis
+    c, s = math.cos(angle), math.sin(angle)
+    return points @ [[c, 0, -s], [0, 1, 0], [s, 0, c]]
+
+
+def smooth(a, lo, hi):  # ease from 0 to 1
+    t = np.clip((a - lo) / (hi - lo), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def build(scene):  # the order on screen
+{% for step in steps %}
+    scene.add("{{ step }}")
+{% endfor %}
+
+
+def light(normals):  # from the upper left
+    return np.clip(normals @ [-0.55, 0.45, 0.70], 0, 1)
+
+
+def frame(scene, t):
+    born = scene.points[scene.born <= t]
+    seen = turn(born, TAU * t / 16)
+    cells = scene.project(seen, COLS)  # nearest one wins
+    lum = light(turn(scene.normals, TAU * t / 16))
+{% for line in effect_lines if "lum" in line and "ctx" not in line and "hit" not in line %}
+    {{ line }}
+{% endfor %}
+    return Frame(cells, lum, scene.colors)
+
+
+def render(scene):
+    build(scene)
+    for n in range(int(DURATION * FPS)):
+        scene.write(frame(scene, n / FPS))

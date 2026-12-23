@@ -4,4 +4,8 @@
 {{ "\n" }}
 {{ lyric_function }}
 {{ "\n" }}
+{% if steps %}
+{% include "_object.py.j2" %}
+{% else %}
 {% include "_helpers.py.j2" %}
+{% endif %}

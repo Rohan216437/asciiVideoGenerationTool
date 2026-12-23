@@ -1,0 +1,41 @@
+label: Rocket
+words: [rocket, spaceship, space ship, rocket ship]
+caption: "LIFT OFF"
+steps:
+  - name: engine
+    build: grow
+    share: 1
+    parts:
+      - {shape: lathe, color: "#8d99ad", profile: [[0.28, 0.22], [0.16, 0.42], [0.30, 0.46]]}
+  - name: hull
+    build: grow
+    share: 3
+    parts:
+      - {shape: lathe, color: "#dde6f0", profile: [[0.30, 0.45], [0.40, 0.80], [0.42, 1.15], [0.36, 1.50], [0.28, 1.72]]}
+  - name: stripe
+    build: draw
+    share: 1
+    parts:
+      - {shape: spiral, color: "#4f8dff", chars: ribbon, thickness: 0.05, turns: 1, profile: [[0.40, 0.78], [0.40, 0.78]]}
+  - name: fins
+    build: pop
+    share: 1.5
+    parts:
+      - {shape: cut, around: 4, size: 0.55, depth: 0.05, at: [0.52, 0.50, 0], color: "#f0483c",
+          outline: [[-0.6, 0.9], [0.5, -0.1], [0.5, -0.9], [-0.6, -0.2]]}
+  - name: windows
+    build: pop
+    share: 1
+    parts:
+      - {shape: ball, around: 3, at: [0.38, 1.28, 0], size: 0.24, color: "#57c8ff", glow: 0.6}
+  - name: nose
+    build: drop
+    share: 1
+    parts:
+      - {shape: lathe, color: "#f0483c", profile: [[0.28, 1.72], [0.20, 1.92], [0.09, 2.10], [0, 2.22]]}
+  - name: flame
+    build: pop
+    share: 1
+    parts:
+      - {shape: lathe, color: "#ff8a1e", glow: 1, flicker: true, profile: [[0, -0.22], [0.14, 0.0], [0.20, 0.20], [0, 0.24]]}
+      - {shape: lathe, color: "#ffe27a", glow: 1, flicker: true, profile: [[0.02, -0.02], [0.23, 0.18], [0.23, 0.24]]}

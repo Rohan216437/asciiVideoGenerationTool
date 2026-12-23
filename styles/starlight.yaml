@@ -1,0 +1,17 @@
+label: Starlight
+description: Objects in their own colours and characters on a night sky, like a tree built out of letters
+charset: " .:-~=+*vxo%&W#@"
+color_mode: source
+materials: true
+background: "#02040c"
+palettes:
+  - {colors: ["#02040c", "#3fae5c", "#fff3c4"], accent: "#ffd75a"}
+  - {colors: ["#02040c", "#4f8dff", "#eaf2ff"], accent: "#8fc0ff"}
+columns: 92
+cell_fill: 0.06
+bloom: 0.45
+effects:
+  pulse: {amount: 0.16}
+shift: {mode: none}
+verbs: tender
+hud_stat: beat
