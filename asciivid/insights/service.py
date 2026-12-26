@@ -13,11 +13,12 @@ import httpx
 from rapidfuzz import fuzz
 from sqlmodel import Session, col, select
 
+from .. import gemini
 from ..config import get_config
 from ..db import Connection, MetricSeries, MetricSnapshot, Video, now
 from ..errors import RateLimited, StudioError, TokenExpired
 from ..text import norm_line
-from . import crypto, instagram, youtube
+from . import crypto, instagram, stats, youtube
 from .links import instagram_code, youtube_id
 
 log = logging.getLogger(__name__)
@@ -249,6 +250,67 @@ def match_score(video: Video, upload: dict[str, Any]) -> float:
 
 def _recent_youtube(c: youtube.YouTube) -> list[dict[str, Any]]:
     return c.recent(c.uploads)
+
+
+def _every_short(c: youtube.YouTube) -> list[dict[str, Any]]:
+    found = c.videos([u["id"] for u in c.recent(c.uploads, 500)])
+    try:
+        more = c.by_video()
+    except (RateLimited, TokenExpired):
+        raise
+    except StudioError as e:  # watch time and subscribers are a bonus; the public counts still come
+        log.info("youtube analytics by video unavailable: %s", e)
+        more = {}
+    for f in found:
+        f["metrics"] = more.get(f["id"], {}) | f["metrics"]  # the live public counts are newer than Analytics
+    return found
+
+
+def channel(s: Session) -> dict[str, Any]:
+    """Every short on the connected channel, what the app knows of the ones it made, and advice. Without YouTube,
+    the numbers stored for the app's own shorts."""
+    try:
+        found, error = with_client(s, "youtube", _every_short), ""
+    except StudioError as e:
+        found, error = [], str(e)
+    return stats.channel(s, found) | {"error": error}
+
+
+def song_ideas(s: Session) -> list[dict[str, str]]:
+    """New songs to make, chosen by Gemini from how the channel's shorts did on both platforms."""
+    rows = [r for r in stats.channel(s, [])["shorts"] if r["made"]]  # the stored numbers: no YouTube quota
+
+    def n(x: float | None) -> str:
+        return "?" if x is None else f"{x:,.0f}"
+
+    lines = []
+    for r in rows:
+        m, ig = r["made"], r["ig"] or {}
+        lines.append(f"- {m['song']} by {m['artist'] or '?'} ({m['layout']}, {m['picture']}, {m['part']}): YouTube "
+                     f"{n(r['views'])} views, {n(r['likes'])} likes, {n(r['subscribers'])} new subscribers, "
+                     f"{n(r['watched'])} % watched; Instagram {n(ig.get('views'))} views, {n(ig.get('likes'))} likes,"
+                     f" {n(ig.get('saved'))} saves, {n(ig.get('shares'))} shares")
+    if not lines:
+        raise StudioError("Publish a few videos and link them first: the ideas come from how they did.")
+    try:
+        answer = gemini.ask(
+            "I make 30 to 60 second vertical videos (YouTube Shorts and Instagram Reels) of a song's best part, with "
+            "the picture redrawn as ASCII art and the lyrics typed as code comments. These are my videos so far and "
+            "how they did:\n\n" + "\n".join(lines) + "\n\nSuggest 8 real, released songs I have not made yet that "
+            "are most likely to bring more views, likes and new subscribers. Base them on what worked best for me on "
+            "each platform: similar mood, genre, era and audience to my best videos, and songs people look for now. "
+            "For each give the song, the artist, one sentence on why (name the video of mine it is close to), the "
+            "platform it fits best and the layout to use.",
+            {"type": "OBJECT", "required": ["ideas"], "properties": {"ideas": {"type": "ARRAY", "items": {
+                "type": "OBJECT", "required": ["song", "artist", "why", "platform", "layout"], "properties": {
+                    "song": {"type": "STRING"}, "artist": {"type": "STRING"}, "why": {"type": "STRING"},
+                    "platform": {"type": "STRING", "enum": ["youtube", "instagram", "both"]},
+                    "layout": {"type": "STRING", "enum": ["lyrics as code", "full-screen ASCII"]}}}}}},
+            get_config().insights.ideas_models, timeout=30)
+    except (httpx.HTTPError, ValueError, KeyError) as e:
+        raise StudioError(f"Gemini could not suggest songs right now: {e}") from None
+    made = {r["made"]["song"].lower() for r in rows}
+    return [i for i in answer["ideas"] if not any(i["song"].lower() in m or m in i["song"].lower() for m in made)]
 
 
 def _recent_instagram(c: instagram.Instagram) -> list[dict[str, Any]]:

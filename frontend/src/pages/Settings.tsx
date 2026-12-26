@@ -29,7 +29,7 @@ const groups: [string, Option[]][] = [
     { key: 'ascii.fit', label: 'Fit the video', choices: [['cover', 'Fill the panel (crop)'], ['contain', 'Show everything (bars)']] },
     { key: 'ascii.crop_x', label: 'Crop left to right (0 to 1)', step: 0.05 }, { key: 'ascii.crop_y', label: 'Crop top to bottom (0 to 1)', step: 0.05 },
     { key: 'layout.hud', label: 'Show time, title and live numbers in the picture' },
-    { key: 'code_panel.lyrics_mode', label: 'Lyrics', choices: [['in_code', 'In the code'], ['code_only', 'Code only']] },
+    { key: 'code_panel.lyrics_mode', label: 'Layout', help: 'Used by the command line. A new video asks for it.', choices: [['in_code', 'Lyrics as code'], ['full_ascii', 'Full-screen ASCII'], ['code_only', 'Code without lyrics']] },
     { key: 'code_panel.line_numbers', label: 'Line numbers' },
     { key: 'code_panel.llm_pseudocode', label: 'Let Claude write the pseudo-code', help: 'Sends the lyrics of the clip to the Claude API. Needs a key in .env.' },
   ]],

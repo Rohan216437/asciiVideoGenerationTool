@@ -10,9 +10,7 @@ picks once, when the object is saved (`pick_scene`); keywords stand in without a
 
 from __future__ import annotations
 
-import json
 import logging
-import os
 import re
 import unicodedata
 from dataclasses import dataclass, replace
@@ -22,13 +20,12 @@ from pathlib import Path
 from typing import Any
 
 import cv2
-import httpx
 import numpy as np
 import yaml
 from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageFont, ImageOps, UnidentifiedImageError
 
-from . import model3d
+from . import gemini, model3d
 from .config import ROOT, get_config
 from .errors import MediaError
 
@@ -199,24 +196,15 @@ def pick_scene(prompt: str) -> str:
 
 
 def _ask_gemini(prompt: str, model: str) -> str:
-    key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not key:
-        raise ValueError("no GEMINI_API_KEY in .env")
     listing = "\n".join(f"- {k}: {v}" for k, v in SCENES.items())
-    r = httpx.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        headers={"x-goog-api-key": key}, timeout=40,
-        json={"contents": [{"parts": [{"text": (
-            "A short video shows an object drawn with ASCII characters, built part by part. The person making it "
-            f"described what should happen in the video:\n\n<prompt>{prompt}</prompt>\n\nScenes the app can draw:\n"
-            f"{listing}\n- none: the object stands on the ground under a starry sky and turns\n\n"
-            "Choose the scene that fits the description best, or none if no scene fits.")}]}],
-            "generationConfig": {"responseMimeType": "application/json", "responseSchema": {
-                "type": "OBJECT", "properties": {"scene": {"type": "STRING", "enum": [*SCENES, "none"]}},
-                "required": ["scene"]}}})
-    r.raise_for_status()
-    scene = json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])["scene"]
-    return scene if scene in SCENES else ""
+    answer = gemini.ask(
+        "A short video shows an object drawn with ASCII characters, built part by part. The person making it "
+        f"described what should happen in the video:\n\n<prompt>{prompt}</prompt>\n\nScenes the app can draw:\n"
+        f"{listing}\n- none: the object stands on the ground under a starry sky and turns\n\n"
+        "Choose the scene that fits the description best, or none if no scene fits.",
+        {"type": "OBJECT", "properties": {"scene": {"type": "STRING", "enum": [*SCENES, "none"]}},
+         "required": ["scene"]}, [model])
+    return answer["scene"] if answer["scene"] in SCENES else ""
 
 
 def look_up(text: str) -> dict[str, str] | None:

@@ -210,7 +210,7 @@ function FindUploads({ onLinked }: { onLinked: () => void }) {
 }
 
 const boards = [['style', 'Style'], ['clip_type', 'Part of the song'], ['effect', 'Beat effect'], ['lyrics_mode', 'Lyrics']] as const
-const nice: Record<string, string> = { in_code: 'in the code', code_only: 'code only', other: 'not the chorus' }
+const nice: Record<string, string> = { in_code: 'in the code', code_only: 'code only', full_ascii: 'full-screen picture', other: 'not the chorus' }
 
 function Ranks({ board }: { board: Leaderboard }) {
   const [tab, setTab] = useState<keyof Leaderboard>('style')

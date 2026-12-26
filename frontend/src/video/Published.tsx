@@ -42,7 +42,7 @@ export default function Published({ v }: { v: Video }) {
         <Panel title="How it was made">
           <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5">
             {[['Style', `${v.style} (seed ${v.style_seed})`], ['Part', `${clock(v.clip_start ?? 0)} to ${clock(v.clip_end ?? 0)}, ${Math.round(length)} s`],
-              ['Why', v.clip_reason], ['Effects', effects.join(', ') || 'none'], ['Lyrics', v.lyrics_mode === 'in_code' ? 'in the code' : 'code only'],
+              ['Why', v.clip_reason], ['Effects', effects.join(', ') || 'none'], ['Lyrics', { in_code: 'in the code', code_only: 'code only', full_ascii: 'none, full-screen picture' }[v.lyrics_mode]],
               ['Rendered', date(v.rendered_at)], ['Published', date(v.published_at)]].map(([k, x]) => (
               <div key={k} className="contents"><dt className="text-soft">{k}</dt><dd className="wrap-anywhere">{x}</dd></div>))}
           </dl>

@@ -1,4 +1,4 @@
-"""HUD in the ASCII panel, the tab bar with the handle, the optional watermark and the frame."""
+"""HUD in the ASCII panel, the movable handle, the tab bar with the handle, the optional watermark and the frame."""
 
 from __future__ import annotations
 
@@ -16,6 +16,8 @@ from ..styles import Style
 from ..text import snake
 
 ORANGE = rgb("#ffa24a")
+# With a full-screen picture the apps draw their own buttons and captions over the top and bottom edge.
+SAFE_TOP, SAFE_BOTTOM = 200, 360
 GREEN = rgb("#4ade80")
 DIM = rgb("#b4bcc8")
 
@@ -30,45 +32,98 @@ def stat_text(kind: str, f: Frame, tempo: float) -> str:
     }[kind]
 
 
+class HandleTag:
+    """The @handle on the picture. It can sit anywhere on the screen, also on the code.
+
+    A position is a share of the free room, so 0 and 1 touch the margins and the tag never leaves the screen.
+    """
+
+    PAD = 34  # margin to the edges on the full-size canvas
+    LINE = 1.45  # line height / font size
+    FADE = 0.4  # seconds to make way for the end card, which shows the handle in large letters
+
+    def __init__(self, cfg: Config, layout: Layout, at: tuple[float, float] | None, gone_after: float | None) -> None:
+        self.text = f"@{cfg.brand.handle}"
+        self.gone_after = gone_after
+        self.size = layout.px(cfg.layout.hud_font_size, 5)
+        self.lh = round(self.size * self.LINE)
+        self.font = fonts.font_path("JetBrainsMono", "Medium")
+        pad = layout.px(self.PAD)
+        x, y = at or self.default(cfg)
+        w = fonts.measure(self.text, self.font, self.size)
+        self.x = pad + round(x * max(0.0, layout.W - 2 * pad - w))
+        self.y = pad + round(y * max(0, layout.H - 2 * pad - self.lh))
+        # soft shade, cut to the part of the screen it touches
+        m = self.lh
+        box = np.zeros((self.lh + 4 * m, int(w) + 4 * m), np.float32)
+        box[2 * m - m // 3 : -2 * m + m // 3, 2 * m - m // 2 : -2 * m + m // 2] = 1
+        box = cv2.GaussianBlur(box, (0, 0), max(1.0, m * 0.7))
+        x0, y0 = self.x - 2 * m, self.y - 2 * m
+        self.area = np.s_[max(0, y0) : y0 + box.shape[0], max(0, x0) : x0 + box.shape[1]]
+        self.shade = box[max(0, -y0) : layout.H - y0, max(0, -x0) : layout.W - x0, None]
+
+    @classmethod
+    def default(cls, cfg: Config) -> tuple[float, float]:
+        """Where it goes unless moved: the first line of the HUD's lower block."""
+        c = cfg.layout
+        lh = round(c.hud_font_size * cls.LINE)
+        full = c.ascii_height >= c.height
+        top = min(c.ascii_height, c.height) - (SAFE_BOTTOM if full else cls.PAD) - 4 * lh
+        return 0.0, (top - cls.PAD) / (c.height - 2 * cls.PAD - lh)
+
+    def draw(self, frame: np.ndarray, f: Frame) -> None:
+        alpha = 1.0 if self.gone_after is None else 1 - min(1.0, max(0.0, f.t - self.gone_after) / self.FADE)
+        if alpha <= 0:
+            return
+        region = frame[self.area]
+        region[:] = (region * (1 - 0.72 * alpha * self.shade)).astype(np.uint8)
+        fonts.draw(frame, self.text, self.x, self.y, self.lh, mix(legible(f.accent, 150), DIM, 0.25), self.size,
+                   self.font, 0.92 * alpha)
+
+
 class Hud:
-    def __init__(self, cfg: Config, layout: Layout, style: Style, title: str, tempo: float) -> None:
+    def __init__(self, cfg: Config, layout: Layout, style: Style, title: str, tempo: float,
+                 widest_stat: str = "") -> None:
         self.cfg, self.L, self.style, self.tempo = cfg, layout, style, tempo
         self.handle = f"@{cfg.brand.handle}"
         self.title = title.lower()
         c = cfg.layout
         self.size = layout.px(c.hud_font_size, 5)
-        self.lh = round(self.size * 1.45)
-        self.pad = layout.px(34)
+        self.lh = round(self.size * HandleTag.LINE)
+        self.pad = layout.px(HandleTag.PAD)
         self.font = fonts.font_path("JetBrainsMono", "Medium")
         W, H = layout.W, layout.ascii_h
+        full = layout.ascii_h >= layout.H
+        self.top = layout.px(SAFE_TOP) if full else self.pad
+        self.bottom = H - (layout.px(SAFE_BOTTOM) if full else self.pad) - 3 * self.lh  # first of three rows
         while len(self.title) > 4 and fonts.measure(self.title, self.font, self.size) > W * 0.7:
             self.title = self.title[:-2].rstrip() + "…"
         # soft shade behind the text, so it reads on any picture
         shade = np.zeros((H, W), np.float32)
-        widest = max(fonts.measure(t, self.font, self.size) for t in (self.handle, self.title, "letters 88888"))
-        shade[H - self.pad - 4 * self.lh - self.lh // 3 : H, : int(self.pad + widest + self.lh)] = 1
+        widest = max(fonts.measure(t, self.font, self.size) for t in (self.title, "letters 88888", widest_stat))
+        low = self.bottom + 3 * self.lh + self.lh // 3 if full else H
+        shade[self.bottom - self.lh // 3 : low, : int(self.pad + widest + self.lh)] = 1
         tw = fonts.measure("t 88.88s", self.font, self.size)
-        shade[: self.pad + self.lh + self.lh // 3, int(W - self.pad - tw - self.lh) :] = 1
+        high = self.top - self.lh // 3 if full else 0
+        shade[high : self.top + self.lh + self.lh // 3, int(W - self.pad - tw - self.lh) :] = 1
         shade = cv2.GaussianBlur(shade, (0, 0), max(1.0, self.lh * 0.7))
         self.shade = cv2.merge([np.round((1 - 0.72 * shade) * 255).astype(np.uint8)] * 3)
 
-    def draw(self, panel: np.ndarray, f: Frame, letters: int) -> np.ndarray:
+    def draw(self, panel: np.ndarray, f: Frame, letters: int, stat: str = "") -> np.ndarray:
         if self.cfg.layout.watermark:
             self._watermark(panel, f)
         if not self.cfg.layout.hud:
             return panel
         panel = cv2.multiply(panel, self.shade, scale=1 / 255)
-        W, H = self.L.W, self.L.ascii_h
-        fonts.draw(panel, f"t {f.t:05.2f}s", W - self.pad, self.pad, self.lh, ORANGE, self.size, self.font, anchor="r")
+        fonts.draw(panel, f"t {f.t:05.2f}s", self.L.W - self.pad, self.top, self.lh, ORANGE, self.size, self.font,
+                   anchor="r")
         rows = [
-            (self.handle, mix(legible(f.accent, 150), DIM, 0.25)),
             (self.title, DIM),
-            (stat_text(self.style.hud_stat, f, self.tempo), DIM),
+            (stat or stat_text(self.style.hud_stat, f, self.tempo), DIM),
             (f"letters {letters}", DIM),
         ]
-        y = H - self.pad - 4 * self.lh
         for k, (text, color) in enumerate(rows):
-            fonts.draw(panel, text, self.pad, y + k * self.lh, self.lh, color, self.size, self.font, 0.92)
+            fonts.draw(panel, text, self.pad, self.bottom + k * self.lh, self.lh, color, self.size, self.font, 0.92)
         return panel
 
     def _watermark(self, panel: np.ndarray, f: Frame) -> None:

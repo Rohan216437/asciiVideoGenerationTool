@@ -179,6 +179,9 @@ class InsightsCfg(Section):
     instagram_api_version: str = "v23.0"
     youtube_redirect_uri: str = "http://localhost:8000/api/connections/youtube/callback"
     instagram_redirect_uri: str = "https://localhost:8000/api/connections/instagram/callback"
+    # asked in turn while one is busy or silent
+    ideas_models: list[str] = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+                               "gemini-flash-latest"]
 
 
 class ServerCfg(Section):

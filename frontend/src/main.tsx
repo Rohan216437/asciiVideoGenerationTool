@@ -2,12 +2,14 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, Link, RouterProvider } from 'react-router'
 import App from './App'
+import ChannelPage from './pages/Channel'
 import './index.css'
 import Connections from './pages/Connections'
 import Dashboard from './pages/Dashboard'
 import NewVideo from './pages/NewVideo'
 import Settings from './pages/Settings'
 import VideoPage from './pages/VideoPage'
+import WordArt from './pages/WordArt'
 
 const router = createBrowserRouter([{
   element: <App />,
@@ -15,6 +17,8 @@ const router = createBrowserRouter([{
   children: [
     { index: true, element: <Dashboard /> },
     { path: 'new', element: <NewVideo /> },
+    { path: 'words', element: <WordArt /> },
+    { path: 'channel', element: <ChannelPage /> },
     { path: 'videos/:id', element: <VideoPage /> },
     { path: 'connections', element: <Connections /> },
     { path: 'settings', element: <Settings /> },

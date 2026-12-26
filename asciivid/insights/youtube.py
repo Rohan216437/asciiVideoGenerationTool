@@ -107,25 +107,34 @@ class YouTube:
                 "uploads": c["contentDetails"]["relatedPlaylists"]["uploads"]}
 
     def video(self, video_id: str) -> dict[str, Any] | None:
-        found = self._get(f"{DATA}/videos", {"part": "statistics,snippet,contentDetails", "id": video_id})
-        items = found.get("items", [])
-        if not items:
-            return None
-        v = items[0]
-        stats = v.get("statistics", {})
-        return {
-            "id": v["id"], "channel": v["snippet"]["channelId"], "title": v["snippet"]["title"],
-            "published": timestamp(v["snippet"]["publishedAt"]),
-            "seconds": seconds(v.get("contentDetails", {}).get("duration", "")),
-            # a hidden count is missing from the answer and must not be stored as zero
-            "metrics": {ours: float(stats[theirs]) for ours, theirs in
-                        (("views", "viewCount"), ("likes", "likeCount"), ("comments", "commentCount"))
-                        if theirs in stats},
-        }
+        found = self.videos([video_id])
+        return found[0] if found else None
+
+    def videos(self, ids: list[str]) -> list[dict[str, Any]]:
+        """Numbers and content of many videos, 50 to a request."""
+        out = []
+        for i in range(0, len(ids), 50):
+            found = self._get(f"{DATA}/videos", {"part": "statistics,snippet,contentDetails",
+                                                 "id": ",".join(ids[i : i + 50])})
+            out += [_video(v) for v in found.get("items", [])]
+        return out
+
+    def by_video(self) -> dict[str, dict[str, float]]:
+        """Lifetime Analytics metrics of the channel's 200 most viewed videos, in one request."""
+        report = self._get(ANALYTICS, {"ids": "channel==MINE", "startDate": "2005-04-23",
+                                       "endDate": date.today().isoformat(), "metrics": ",".join(REPORT),
+                                       "dimensions": "video", "sort": "-views", "maxResults": 200})
+        return {r.pop("video"): {k: float(v) for k, v in r.items() if v is not None} for r in parse_rows(report)}
 
     def recent(self, uploads: str, limit: int = 20) -> list[dict[str, Any]]:
-        items = self._get(f"{DATA}/playlistItems", {"part": "snippet,contentDetails", "playlistId": uploads,
-                                                    "maxResults": limit}).get("items", [])
+        items: list[dict[str, Any]] = []
+        params: dict[str, Any] = {"part": "snippet,contentDetails", "playlistId": uploads, "maxResults": min(50, limit)}
+        while len(items) < limit:
+            page = self._get(f"{DATA}/playlistItems", params)
+            items += page.get("items", [])
+            if not page.get("nextPageToken"):
+                break
+            params["pageToken"] = page["nextPageToken"]
         out = []
         for i in items:
             vid = i["contentDetails"]["videoId"]
@@ -153,6 +162,22 @@ class YouTube:
     def retention(self, video_id: str, since: date) -> list[dict[str, Any]]:
         rows = parse_rows(self._report(video_id, since, "audienceWatchRatio", "elapsedVideoTimeRatio"))
         return [{"at": r["elapsedVideoTimeRatio"], "watching": r["audienceWatchRatio"]} for r in rows]
+
+
+def _video(v: dict[str, Any]) -> dict[str, Any]:
+    stats, snippet = v.get("statistics", {}), v["snippet"]
+    thumbs = snippet.get("thumbnails", {})
+    return {
+        "id": v["id"], "channel": snippet["channelId"], "title": snippet["title"],
+        "description": snippet.get("description", ""), "tags": snippet.get("tags", []),
+        "thumbnail": (thumbs.get("medium") or thumbs.get("default") or {}).get("url", ""),
+        "published": timestamp(snippet["publishedAt"]),
+        "seconds": seconds(v.get("contentDetails", {}).get("duration", "")),
+        # a hidden count is missing from the answer and must not be stored as zero
+        "metrics": {ours: float(stats[theirs]) for ours, theirs in
+                    (("views", "viewCount"), ("likes", "likeCount"), ("comments", "commentCount"))
+                    if theirs in stats},
+    }
 
 
 def parse_rows(report: dict[str, Any]) -> list[dict[str, Any]]:

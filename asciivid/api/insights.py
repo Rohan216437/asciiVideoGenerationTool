@@ -124,6 +124,18 @@ def summary(s: Db) -> dict[str, Any]:
     return stats.summary(s)
 
 
+@router.get("/channel")
+def channel(s: Db) -> dict[str, Any]:
+    """Every short on the YouTube channel, with advice on what to make more of."""
+    return service.channel(s)
+
+
+@router.post("/channel/ideas")
+def song_ideas(s: Db) -> dict[str, Any]:
+    """New songs to make, from how the published shorts did (asks Gemini)."""
+    return {"ideas": service.song_ideas(s)}
+
+
 @router.get("/leaderboard")
 def leaderboard(s: Db) -> dict[str, Any]:
     return stats.leaderboard(s)

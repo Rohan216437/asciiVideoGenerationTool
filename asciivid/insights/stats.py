@@ -12,7 +12,7 @@ from typing import Any
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
-from ..db import MetricSnapshot, Video
+from ..db import MetricSnapshot, Video, now
 
 Points = list[tuple[datetime, float]]
 
@@ -124,6 +124,105 @@ def summary(s: Session) -> dict[str, Any]:
         "instagram_views": sum(m.get("instagram", {}).get("views", 0) for m in metrics.values()),
         "watch_percent": round(sum(watch) / len(watch), 1) if watch else None,
     }
+
+
+# -- the channel page ---------------------------------------------------------------------------
+
+LAYOUTS = {"in_code": "lyrics as code", "code_only": "code without lyrics", "full_ascii": "full-screen ASCII"}
+GROUPS = [("layout", "Layout"), ("picture", "Picture"), ("style", "Style"), ("artist", "Artist"),
+          ("part", "Part of the song")]
+YOUNG = timedelta(days=3)  # still collecting most of its views: left out of the comparisons
+
+
+def _picture(v: Video) -> str:
+    return "word art" if v.word_art else "generated object" if v.object_text or v.object_image else "music video"
+
+
+def _row(found: dict[str, Any], v: Video | None, stored: dict[int, dict[str, dict[str, float]]]) -> dict[str, Any]:
+    m, published = found["metrics"], found.get("published")
+    ig = stored.get(v.id or 0, {}).get("instagram") if v else None
+    return {
+        "id": found["id"], "url": f"https://www.youtube.com/shorts/{found['id']}", "title": found["title"],
+        "description": found.get("description", "")[:300], "tags": found.get("tags", [])[:8],
+        "thumbnail": found.get("thumbnail", ""), "seconds": found.get("seconds"),
+        "published": published.isoformat() + "Z" if published else None,
+        "age_days": (now() - published).days if published else None,
+        "views": m.get("views"), "likes": m.get("likes"), "comments": m.get("comments"), "shares": m.get("shares"),
+        "subscribers": m.get("subscribersGained"), "watched": m.get("averageViewPercentage"),
+        "ig": ig and v and {"url": v.instagram_url, "views": ig.get("views"), "likes": ig.get("likes"),
+                            "comments": ig.get("comments"), "shares": ig.get("shares"), "saved": ig.get("saved"),
+                            "watched": ig.get("avg_watch_percentage")},
+        "made": v and {
+            "video_id": v.id, "song": v.title, "artist": v.artist.strip(), "style": v.style,
+            "layout": LAYOUTS.get(v.lyrics_mode, v.lyrics_mode), "picture": _picture(v),
+            "object": v.object_text, "part": "chorus" if v.clip_type == "chorus" else "other part"},
+    }
+
+
+def channel(s: Session, found: list[dict[str, Any]]) -> dict[str, Any]:
+    """Every short with its numbers on both platforms and, for the app's own, what is in it. Without `found`
+    (YouTube unreachable), the app's own shorts with their stored numbers.
+    shortcut: a reel only on Instagram, with no YouTube short, is not listed; list app videos first if that happens."""
+    ours = {v.youtube_id: v for v in s.exec(select(Video).where(Video.youtube_id != ""))}
+    stored = latest(s, [v.id for v in ours.values() if v.id])
+    if not found:
+        found = [{"id": k, "title": v.title, "published": v.published_at,
+                  "metrics": stored.get(v.id or 0, {}).get("youtube", {})} for k, v in ours.items()]
+    rows = sorted((_row(f, ours.get(f["id"]), stored) for f in found), key=lambda r: -(r["views"] or 0))
+    on_instagram = [r | {"views": r["ig"]["views"], "likes": r["ig"]["likes"], "subscribers": None,
+                         "watched": r["ig"]["watched"]} for r in rows if r["ig"] and r["ig"]["views"] is not None]
+    return {"shorts": rows, "advice": {"youtube": advice(rows), "instagram": advice(on_instagram, "Instagram")}}
+
+
+def advice(rows: list[dict[str, Any]], where: str = "YouTube") -> list[dict[str, str]]:
+    """What to make more and less of: groups of shorts held against the channel's average views, then the
+    stand-outs. Groups of one short say nothing and are left out."""
+    done = [r for r in rows if r["views"] is not None and (r["age_days"] is None or r["age_days"] >= YOUNG.days)]
+    if len(done) < 3:
+        return [{"kind": "note", "text": "Advice needs at least three shorts that are a few days old."}]
+    average = sum(r["views"] for r in done) / len(done)
+    groups = []
+    for key, label in GROUPS:
+        members: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for r in done:
+            if r["made"] and r["made"][key]:
+                members[r["made"][key]].append(r)
+        for name, rs in members.items():
+            if len(rs) >= 2:
+                mean = sum(r["views"] for r in rs) / len(rs)
+                groups.append((mean / average, label, name, len(rs), mean))
+    out = []
+    for lift, label, name, n, mean in sorted(groups, reverse=True):
+        if lift >= 1.15 and sum(o["kind"] == "more" for o in out) < 4:
+            out.append({"kind": "more", "text": f"{label} “{name}”: {mean:,.0f} views on average over {n} shorts, "
+                                                f"{lift:.1f}× your average of {average:,.0f}."})
+    for lift, label, name, n, mean in sorted(groups):
+        if lift <= 0.8 and sum(o["kind"] == "less" for o in out) < 3:
+            out.append({"kind": "less", "text": f"{label} “{name}”: {mean:,.0f} views on average over {n} shorts, "
+                                                f"{lift:.1f}× your average."})
+
+    def what(r: dict[str, Any]) -> str:
+        m = r["made"]
+        return f"{m['song']} by {m['artist']}, {m['layout']}, {m['picture']}" if m and m["artist"] else r["title"]
+
+    best = max(done, key=lambda r: r["views"])
+    out.append({"kind": "best", "text": f"Most views: “{what(best)}” with {best['views']:,.0f}. Songs with the same "
+                                        "mood are your safest next videos."})
+    if (subs := max(done, key=lambda r: r["subscribers"] or 0))["subscribers"]:
+        out.append({"kind": "best",
+                    "text": f"Most new subscribers: “{what(subs)}” brought {subs['subscribers']:,.0f}."})
+    watched = [r for r in done if r["watched"] is not None and r["views"] >= 100]
+    if watched:
+        w = max(watched, key=lambda r: r["watched"])
+        out.append({"kind": "best", "text": f"Watched the longest: people see {w['watched']:.0f} % of “{what(w)}” on "
+                                            f"average. Clips like it keep people to the end, which {where} rewards."})
+    if liked := [r for r in done if r["likes"] is not None and r["views"] >= 100]:
+        k = max(liked, key=lambda r: r["likes"] / r["views"])
+        out.append({"kind": "best", "text": f"Most liked for its views: “{what(k)}”, "
+                                            f"{1000 * k['likes'] / k['views']:.0f} likes per 1,000 views."})
+    out.append({"kind": "note", "text": f"Based on {len(done)} shorts at least {YOUNG.days} days old; newer ones are "
+                                        "still growing. Groups with a single short are left out."})
+    return out
 
 
 def export_csv(s: Session) -> str:

@@ -3,7 +3,7 @@ import { get, type Connection, type SystemInfo } from './api'
 import { useLive } from './live'
 import { cx, Notice, useLoad } from './ui'
 
-const tabs = [['/', 'Videos'], ['/new', 'New video'], ['/connections', 'Connections'], ['/settings', 'Settings']] as const
+const tabs = [['/', 'Videos'], ['/new', 'New video'], ['/words', 'Word art'], ['/channel', 'Channel'], ['/connections', 'Connections'], ['/settings', 'Settings']] as const
 const names = { youtube: 'YouTube', instagram: 'Instagram' }
 
 export default function App() {

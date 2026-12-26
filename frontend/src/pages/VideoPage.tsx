@@ -77,7 +77,7 @@ function Title({ v }: { v: Video }) {
 
 const steps: Record<string, [string, string][]> = {
   prepare: [
-    ['ingest', 'Get the video'], ['audio', 'Extract the audio'], ['separate', 'Separate vocals and drums'], ['lyrics', 'Find the lyrics'],
+    ['ingest', 'Get the video'], ['song', 'Get the song'], ['proxy', 'Prepare the video for syncing'], ['audio', 'Extract the audio'], ['separate', 'Separate vocals and drums'], ['lyrics', 'Find the lyrics'],
     ['align', 'Time every word'], ['analyze', 'Find beats and sections'], ['clip_pick', 'Pick the best parts'],
   ],
   render: [['codegen', 'Write the code panel'], ['render', 'Draw the frames'], ['finalize', 'Finish the file']],
@@ -85,7 +85,8 @@ const steps: Record<string, [string, string][]> = {
 
 function Working({ v }: { v: Video }) {
   const { run, busy, error } = useAction()
-  const list = v.status === 'rendering' || steps.render.some(([k]) => k === v.stage) ? steps.render : steps.prepare
+  const all = v.status === 'rendering' || steps.render.some(([k]) => k === v.stage) ? steps.render : steps.prepare
+  const list = all.filter(([k]) => (v.has_object ? k !== 'ingest' && k !== 'proxy' : (k !== 'song' && k !== 'proxy') || v.own_song) && (k !== 'codegen' || v.lyrics_mode !== 'full_ascii'))
   const at = list.findIndex(([k]) => k === v.stage)
   return (
     <Panel className="max-w-2xl" title={v.status === 'rendering' ? 'Rendering' : 'Preparing the song'}
@@ -118,7 +119,8 @@ function Failed({ v }: { v: Video }) {
       <div className="flex flex-wrap gap-2">
         <Button look="main" busy={busy} onClick={() => run(async () => remember(await post<Video>(`/videos/${v.id}/retry`)))}>Retry</Button>
         {clip && <Button disabled={busy} onClick={() => run(async () => remember(await post<Video>(`/videos/${v.id}/reopen`)))}>Change clip or style</Button>}
-        {v.is_url && <UploadInstead v={v} label="Upload the file instead" />}
+        {v.stage === 'song' && v.own_song ? <UploadInstead v={v} label="Upload the song as a file" song />
+          : v.is_url && <UploadInstead v={v} label="Upload the file instead" />}
       </div>
       <p className="text-sm text-soft">Finished steps are kept, so a retry continues where it stopped.</p>
       {error && <Notice tone="bad">{error}</Notice>}
@@ -126,21 +128,21 @@ function Failed({ v }: { v: Video }) {
   )
 }
 
-/** Hands over the source video again: after a blocked download, or to re-render a finished upload. */
-export function UploadInstead({ v, label }: { v: Video; label: string }) {
+/** Hands over the source video (or the song) again: after a blocked download, or to re-render a finished upload. */
+export function UploadInstead({ v, label, song }: { v: Video; label: string; song?: boolean }) {
   const { run, busy, error } = useAction()
   const [sent, setSent] = useState(0)
   return (
     <div>
       <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-line bg-raised px-4 py-2 focus-within:outline-2 hover:border-faint">
         {busy ? `Copying, ${Math.round(sent * 100)} %` : label}
-        <input type="file" accept="video/*,.mkv" className="sr-only" disabled={busy} onChange={(e) => {
+        <input type="file" accept={song || v.has_object ? 'audio/*,video/*,.mkv,.flac,.opus' : 'video/*,.mkv'} className="sr-only" disabled={busy} onChange={(e) => {
           const f = e.target.files?.[0]
           e.target.value = ''
           if (!f) return
           const form = new FormData()
           form.append('file', f)
-          void run(async () => remember(await upload<Video>(`/videos/${v.id}/source`, form, setSent)))
+          void run(async () => remember(await upload<Video>(`/videos/${v.id}/${song ? 'song' : 'source'}`, form, setSent)))
         }} />
       </label>
       {error && <div className="mt-2"><Notice tone="bad">{error}</Notice></div>}

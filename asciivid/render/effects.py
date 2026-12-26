@@ -124,7 +124,7 @@ class Shockwave(Effect):
 
 @register("glitch")
 class Glitch(Effect):
-    """Rows tear sideways for a few frames on the strongest onsets."""
+    """Rows tear sideways for a few frames on the strongest onsets. `fringe: 0` keeps their colours together."""
 
     amount = 0.5
 
@@ -141,7 +141,8 @@ class Glitch(Effect):
         chars = np.take_along_axis(chars, idx, 1)
         color = np.take_along_axis(color, idx[..., None], 1)
         torn = shift != 0
-        color[torn, :, 0] = np.roll(color[torn, :, 0], 2, 1)  # red slips off the other channels
+        if self.params.get("fringe", 1):
+            color[torn, :, 0] = np.roll(color[torn, :, 0], 2, 1)  # red slips off the other channels
         return chars, color
 
 

@@ -1,12 +1,16 @@
 /** Choose the part of the song, the look and the code, then render. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  del, fileUrl, get, post, put, type Choice, type ClipData, type LyricsMode, type StyleInfo, type Theme, type Video, type Words,
+  del, fileUrl, get, post, put, type Choice, type Crop, type ClipData, type LyricsMode, type StyleInfo, type Theme, type Video, type Words,
 } from '../api'
 import { clock, clockExact } from '../format'
 import { remember, useLive } from '../live'
 import { Button, cx, Loading, Notice, Panel, Spinner, useAction, useDebounced, useLoad } from '../ui'
 import CodeEditor from './CodeEditor'
+import CropFrame from './CropFrame'
+import ObjectFields from './ObjectFields'
+import SyncEditor from './SyncEditor'
+import { videoTime } from './sync'
 import { candidateColors, Waveform, type Player, type Range } from './Waveform'
 import WordsEditor from './WordsEditor'
 
@@ -25,19 +29,25 @@ function Editor({ v, data, reload }: { v: Video; data: ClipData; reload: () => P
   const [range, setRange] = useState<Range>({ start: v.clip_start ?? 0, end: v.clip_end ?? data.min_length })
   const [pick, setPick] = useState({ style: v.suggestions[0]?.style ?? '', seed: v.suggestions[0]?.seed ?? 0 })
   const [mode, setMode] = useState<LyricsMode>(v.lyrics_mode)
+  const [videoStart, setVideoStart] = useState(v.video_start)
+  const [crop, setCrop] = useState<Crop | null>(v.crop)
+  const [moved, setMoved] = useState<[number, number] | null>(v.tag_x !== null && v.tag_y !== null ? [v.tag_x, v.tag_y] : null)
   const [tab, setTab] = useState<Tab>('lyrics')
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [jobId, setJobId] = useState<number | null>(null)
   const [shown, setShown] = useState<{ file: string; key: string } | null>(null)
-  const [unsaved, setUnsaved] = useState(false)
+  const [tabDirty, setUnsaved] = useState(false)
+  const [syncDirty, setSyncDirty] = useState(false)
+  const unsaved = tabDirty || syncDirty
   const player = useRef<Player>(null)
   const { jobs } = useLive()
   const { data: presets } = useLoad(() => get<StyleInfo[]>('/styles'), 0)
   const render = useAction(), preview = useAction(), roll = useAction()
 
-  const choice: Choice = useMemo(() => ({ ...range, ...pick, lyrics_mode: mode }), [range, pick, mode])
-  const key = JSON.stringify(choice)
+  const choice: Choice = useMemo(() => ({ ...range, ...pick, lyrics_mode: mode, video_start: videoStart, crop }), [range, pick, mode, videoStart, crop])
+  const key = JSON.stringify([choice, v.object_text, v.object_image, v.object_caption, v.real_code]) // without the username: the page draws that on top, so moving it keeps the preview
+  const tag = moved ?? data.tag.default[mode]
   const slow = useDebounced(range, 250)
   const { data: about } = useLoad(
     () => get<{ reason: string; clip_type: string }>(`/videos/${v.id}/describe?start=${slow.start}&end=${slow.end}`), slow)
@@ -126,9 +136,28 @@ function Editor({ v, data, reload }: { v: Video; data: ClipData; reload: () => P
               <input type="range" className="w-full" min={min} max={max} step={0.5} value={length} disabled={min >= max} onChange={(e) => setLength(Number(e.target.value))} />
             </label>
           </div>
+          {v.own_song && !data.has_video && <label className="mt-4 block border-t border-line pt-4">
+            <span className="mb-1 flex justify-between text-sm text-soft"><span>The picture starts at this point of the video</span><span className="num font-mono text-ink">{clockExact(videoStart)}</span></span>
+            <input type="range" className="w-full" min={0} max={Math.max(0, Math.floor(data.video_duration - 1))} step={0.5} value={videoStart} onChange={(e) => setVideoStart(Number(e.target.value))} />
+            <span className="block text-sm text-soft">{data.video_duration < videoStart + length ? 'The video ends before the clip does, so it starts over from its beginning.' : 'Use “Preview 5 s” to check it.'}</span>
+          </label>}
         </Panel>
 
-        <Panel title="2. The look" actions={<>
+        {data.has_video && !v.has_object && (
+          <Panel title="The part of the picture" note="Drag the frame over the part of the video you want, for example to leave out lyrics that are written in it. Use the slider below the video to look through the clip.">
+            <CropFrame src={fileUrl(v.id, 'sync.mp4')} aspect={data.panel[mode]} crop={crop} usual={data.crop} length={length}
+              at={(t) => (v.own_song ? videoTime(t, videoStart, data.video_duration) : range.start + t)} onChange={setCrop} />
+          </Panel>
+        )}
+
+        {(v.own_song || (mode === 'in_code' && data.words.lines.length > 0)) && (
+          <Panel title={v.own_song ? '2. Match song, lyrics and video' : '2. Match song and lyrics'} note="Play it, and move what is early or late until it fits.">
+            <SyncEditor video={v} data={data} range={range} withLyrics={mode === 'in_code'} locked={tabDirty} otherPlaying={playing}
+              videoStart={videoStart} onVideoStart={setVideoStart} onPlay={() => player.current?.pause()} onDirty={setSyncDirty} onSaved={reload} />
+          </Panel>
+        )}
+
+        <Panel title="3. The look" actions={!v.word_art && <>
           <select className="field w-auto! py-1! text-sm" aria-label="Choose a preset" value="" disabled={roll.busy} onChange={(e) => e.target.value && void reroll(e.target.value)}>
             <option value="">Choose a preset…</option>{presets?.map((p) => <option key={p.name} value={p.name}>{p.label}</option>)}
           </select>
@@ -152,10 +181,16 @@ function Editor({ v, data, reload }: { v: Video; data: ClipData; reload: () => P
           </div>
           <div className="min-w-0 space-y-3">
             {selected && <div><p className="font-medium">{selected.label}</p><p className="text-sm text-soft">{presets?.find((p) => p.name === pick.style)?.description}</p></div>}
-            <label className="flex items-baseline gap-2">
-              <input type="checkbox" checked={mode === 'in_code'} onChange={(e) => setMode(e.target.checked ? 'in_code' : 'code_only')} />
-              Show the lyrics in the code
-            </label>
+            {v.word_art ? <p className="text-sm text-soft">Word art always fills the screen, with the line being sung below the object.</p> : <label className="block">
+              <span className="mb-1 block text-sm text-soft">Layout</span>
+              <select className="field" value={mode} disabled={unsaved} onChange={(e) => { setMode(e.target.value as LyricsMode); if (tab === 'code') setTab('lyrics') }}>
+                <option value="in_code">Lyrics as code</option>
+                <option value="full_ascii">Full-screen ASCII</option>
+                <option value="code_only">Code without lyrics</option>
+              </select>
+            </label>}
+            {!v.word_art && mode !== 'full_ascii' && <RealCode v={v} locked={unsaved} />}
+            {mode !== v.lyrics_mode && <p className="text-sm text-soft">The small style previews still show the earlier layout. “Preview 5 s” shows the new one.</p>}
             <p className="text-sm text-soft">Every roll varies colours and effects a little, so the same preset never looks identical.</p>
           </div>
           </div>
@@ -163,9 +198,9 @@ function Editor({ v, data, reload }: { v: Video; data: ClipData; reload: () => P
 
         <section className="rounded-lg border border-line bg-panel">
           <div role="tablist" aria-label="Lyrics and code" className="flex overflow-x-auto border-b border-line">
-            {([['lyrics', 'Lyrics in this part'], ['words', `Word timings${flagged ? ` (${flagged} to check)` : ''}`], ['code', 'Code panel'], ['replace', 'Replace lyrics']] as [Tab, string][]).map(([k, label]) => (
+            {([['lyrics', 'Lyrics in this part'], ['words', `Word timings${flagged ? ` (${flagged} to check)` : ''}`], ['code', 'Code panel'], ['replace', 'Replace lyrics']] as [Tab, string][]).filter(([k]) => k !== 'code' || mode !== 'full_ascii').map(([k, label]) => (
               <button key={k} role="tab" type="button" aria-selected={tab === k}
-                onClick={() => { if (!unsaved || tab === k || confirm('Leave without saving your changes?')) { setUnsaved(false); setTab(k) } }}
+                onClick={() => { if (!tabDirty || tab === k || confirm('Leave without saving your changes?')) { setUnsaved(false); setTab(k) } }}
                 className={cx('border-b-2 px-4 py-3 whitespace-nowrap', tab === k ? 'border-accent' : 'border-transparent text-soft hover:text-ink')}>{label}</button>
             ))}
           </div>
@@ -186,30 +221,60 @@ function Editor({ v, data, reload }: { v: Video; data: ClipData; reload: () => P
                 })}
               </ol>
             ) : <p className="text-soft">{data.words.lines.length ? 'Nobody sings in this part.' : 'No lyrics were found for this song. Paste them under “Replace lyrics”, or render it with code only.'}</p>)}
-            {tab === 'words' && <WordsEditor video={v} words={data.words} from={range.start} to={textEnd} onDirty={setUnsaved}
+            {syncDirty && (tab === 'words' || tab === 'replace') && <Notice tone="warn">Save or undo the lyric timing in “Match song” above first.</Notice>}
+            {tab === 'words' && !syncDirty && <WordsEditor video={v} words={data.words} from={range.start} to={textEnd} onDirty={setUnsaved}
               play={(a, b) => player.current?.play(a, b)} onSaved={async () => { setUnsaved(false); await reload() }} />}
             {tab === 'code' && <Code v={v} choice={choice} onDirty={setUnsaved} />}
-            {tab === 'replace' && <Replace v={v} words={data.words} />}
+            {tab === 'replace' && !syncDirty && <Replace v={v} words={data.words} />}
           </div>
         </section>
       </div>
 
       <aside className="space-y-3 lg:sticky lg:top-18">
-        <div className="relative mx-auto aspect-[9/16] max-w-[300px] overflow-hidden rounded-xl border border-line bg-page">
+        <div className="@container relative mx-auto aspect-[9/16] max-w-[300px] overflow-hidden rounded-xl border border-line bg-page">
           {shown ? <video key={shown.file} src={fileUrl(v.id, shown.file)} className="size-full" controls autoPlay playsInline loop />
             : selected?.file ? <video key={selected.file} src={fileUrl(v.id, selected.file)} className="size-full" muted loop autoPlay={!still} playsInline />
               : <p className="grid size-full place-items-center p-6 text-center text-sm text-soft">A style preview appears here in a moment.</p>}
+          {tag && (shown || selected?.file) && <Tag info={data.tag} at={tag} color={presets?.find((p) => p.name === pick.style)?.palettes[0].accent} />}
           {(drawing || outdated) && <p className="absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-page/85 py-2 text-sm">
             {drawing ? <><Spinner /> Drawing 5 seconds{job?.status === 'running' ? `, ${Math.round(job.progress * 100)} %` : ''}</> : 'Shows your earlier choice'}</p>}
         </div>
+        <fieldset className="mx-auto max-w-[300px] space-y-2 rounded-lg border border-line bg-panel px-4 py-3">
+          <legend className="sr-only">Position of your username</legend>
+          <div className="flex min-h-7 items-center justify-between gap-2"><span className="font-medium">Username position</span>
+            {moved && <Button small look="quiet" onClick={() => setMoved(null)}>Reset</Button>}</div>
+          {(['X', 'Y'] as const).map((axis, i) => (
+            <label key={axis} className="flex items-center gap-3 text-sm">
+              <span className="w-3 font-mono text-soft">{axis}</span>
+              <input type="range" className="min-w-0 flex-1" min={0} max={100} step={0.5} value={(tag?.[i] ?? 0) * 100}
+                aria-label={i ? 'Username, top to bottom' : 'Username, left to right'}
+                onChange={(e) => { const to = Number(e.target.value) / 100; setMoved(i ? [tag?.[0] ?? 0, to] : [to, tag?.[1] ?? 0]) }} />
+              <span className="num w-10 text-right font-mono">{Math.round((tag?.[i] ?? 0) * 100)}%</span>
+            </label>
+          ))}
+        </fieldset>
+        {v.has_object && <ObjectPanel v={v} />}
         {preview.error && <Notice tone="bad">{preview.error}</Notice>}
         {job?.status === 'failed' && <Notice tone="bad">{job.error}</Notice>}
         {render.error && <Notice tone="bad">{render.error}</Notice>}
         <Button className="w-full" busy={preview.busy || drawing} disabled={!pick.style} onClick={showPreview}>Preview 5 s</Button>
         <Button look="main" className="w-full" busy={render.busy} disabled={!pick.style || unsaved}
-          onClick={() => render.run(async () => remember(await post<Video>(`/videos/${v.id}/approve`, choice)))}>Render video</Button>
-        <p className="text-center text-sm text-soft">{unsaved ? 'Save or undo your changes below first.' : `${length.toFixed(0)} s, ${selected?.label ?? ''}`}</p>
+          onClick={() => render.run(async () => remember(await post<Video>(`/videos/${v.id}/approve`, { ...choice, tag_x: moved?.[0] ?? null, tag_y: moved?.[1] ?? null })))}>Render video</Button>
+        <p className="text-center text-sm text-soft">{unsaved ? 'Save or undo your lyric or code changes first.' : `${length.toFixed(0)} s, ${selected?.label ?? ''}`}</p>
       </aside>
+    </div>
+  )
+}
+
+/** The username where the render will put it. `at` uses the same arithmetic as HandleTag in hud.py. */
+function Tag({ info, at: [x, y], color }: { info: ClipData['tag']; at: [number, number]; color?: string }) {
+  const cqw = (share: number) => `${share * 100}cqw`
+  return (
+    <div aria-hidden className="pointer-events-none absolute" style={{ inset: cqw(info.pad) }}>
+      <span className="absolute font-mono whitespace-nowrap" style={{
+        left: `${x * 100}%`, top: `${y * 100}%`, transform: `translate(${-x * 100}%, ${-y * 100}%)`, color: color ?? 'white',
+        fontSize: cqw(info.size), lineHeight: info.line, background: 'rgb(0 0 0 / .6)', boxShadow: `0 0 ${cqw(info.size)} ${cqw(info.size / 2)} rgb(0 0 0 / .6)`,
+      }}>{info.text}</span>
     </div>
   )
 }
@@ -219,7 +284,7 @@ function Code({ v, choice, onDirty }: { v: Video; choice: Choice; onDirty: (d: b
   const [text, setText] = useState('')
   const [note, setNote] = useState('')
   const { data, error, reload } = useLoad(
-    () => post<{ script: string; edited: boolean; theme: Theme }>(`/videos/${v.id}/script`, wanted), wanted)
+    () => post<{ script: string; edited: boolean; theme: Theme }>(`/videos/${v.id}/script`, wanted), `${JSON.stringify(wanted)} ${v.real_code}`)
   const { run, busy, error: failed } = useAction()
   const changed = Boolean(data) && text !== data!.script
   useEffect(() => { if (data) { setText(data.script); setNote('') } }, [data])
@@ -259,5 +324,38 @@ function Replace({ v, words }: { v: Video; words: Words }) {
         <Button small look="quiet" disabled={busy} onClick={() => send('')}>Search for lyrics again</Button>
       </div>
     </div>
+  )
+}
+
+/** The code panel: the script written for the song, or this app's own source of what drew the video. */
+function RealCode({ v, locked }: { v: Video; locked: boolean }) {
+  const { run, busy, error } = useAction()
+  return (
+    <div>
+      <label className="flex items-start gap-2">
+        <input type="checkbox" className="mt-1" checked={v.real_code} disabled={busy || locked}
+          onChange={(e) => run(async () => remember(await put<Video>(`/videos/${v.id}/code`, { real: e.target.checked })))} />
+        <span><span className="block">Show the app's real code</span>
+          <span className="block text-sm text-soft">The source of the functions that drew this video, with the lyrics as comments. Off: a script written for the song.</span></span>
+      </label>
+      {error && <div className="mt-2"><Notice tone="bad">{error}</Notice></div>}
+    </div>
+  )
+}
+
+/** Draw something else, without analysing the song again. */
+function ObjectPanel({ v }: { v: Video }) {
+  const [text, setText] = useState(v.object_text)
+  const [caption, setCaption] = useState(v.object_caption)
+  const { run, busy, error } = useAction()
+  const changed = text.trim() !== v.object_text || caption.trim() !== v.object_caption
+  return (
+    <Panel title="The object" note="Previews build it faster than the video does, so that you see all of it.">
+      {v.object_image && <p className="mb-3 text-sm text-soft">Your {v.object_image.endsWith('.glb') ? '3D model' : 'image'} is used. Type a word to draw that instead.</p>}
+      <ObjectFields text={text} caption={caption} onText={setText} onCaption={v.word_art ? undefined : setCaption} />
+      <Button small className="mt-4" busy={busy} disabled={!changed || (!text.trim() && !v.object_image)}
+        onClick={() => run(async () => remember(await put<Video>(`/videos/${v.id}/object`, { text, caption })))}>Draw this</Button>
+      {error && <div className="mt-3"><Notice tone="bad">{error}</Notice></div>}
+    </Panel>
   )
 }

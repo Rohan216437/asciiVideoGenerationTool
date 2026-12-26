@@ -1,16 +1,19 @@
 export type Status =
   | 'queued' | 'downloading' | 'analyzing' | 'awaiting_clip' | 'rendering' | 'ready' | 'published' | 'failed'
 export type Platform = 'youtube' | 'instagram'
-export type LyricsMode = 'in_code' | 'code_only'
+export type LyricsMode = 'in_code' | 'code_only' | 'full_ascii'
 export type Metrics = Partial<Record<Platform, Record<string, number>>>
 
 export interface Suggestion { style: string; seed: number; label: string; file: string }
 
+/** What a generated object is written with; empty = drawn in characters. */
+export type WordArt = '' | 'lyrics' | 'love' | 'own'
+
 export interface Video {
   id: number; title: string; artist: string; status: Status; stage: string; progress: number; message: string
-  error: string; warnings: string[]; is_url: boolean; source_url: string; lyrics_source: string; duration: number
+  error: string; warnings: string[]; is_url: boolean; source_url: string; own_song: boolean; song_url: string; has_object: boolean; object_text: string; object_image: string; object_caption: string; word_art: WordArt; word_art_text: string; lyrics_source: string; duration: number
   style_request: string; style: string; style_seed: number; suggestions: Suggestion[]
-  clip_start: number | null; clip_end: number | null; clip_type: string; clip_reason: string; lyrics_mode: LyricsMode
+  clip_start: number | null; clip_end: number | null; clip_type: string; clip_reason: string; lyrics_mode: LyricsMode; real_code: boolean; video_start: number; tag_x: number | null; tag_y: number | null; crop: Crop | null
   output: string; size: number; created_at: string; rendered_at: string | null; published_at: string | null
   youtube_url: string; youtube_id: string; instagram_url: string; instagram_code: string
   insights_error: string; insights_at: string | null
@@ -27,14 +30,22 @@ export interface Line { text: string; words: Word[] }
 export interface Words { lines: Line[]; source: string; method: string; language: string }
 export interface Candidate { start: number; end: number; score: number; reason: string; clip_type: string }
 export interface ClipData {
-  duration: number; tempo: number; peaks: number[]; downbeats: number[]; candidates: Candidate[]; words: Words
-  has_audio: boolean; endcard: number; min_length: number; max_length: number
+  duration: number; tempo: number; peaks: number[]; downbeats: number[]; beats: number[]; vocals: number[]; hop: number
+  has_video: boolean; cuts: number[]; candidates: Candidate[]; words: Words
+  panel: Record<LyricsMode, number>; crop: [number, number] // panel width / height per layout; usual x, y of the crop
+  has_audio: boolean; endcard: number; video_duration: number; min_length: number; max_length: number
+  /** sizes are shares of the screen width; positions are shares of the free room inside the margins */
+  tag: { text: string; size: number; pad: number; line: number; default: Record<LyricsMode, [number, number] | null> }
 }
-export interface Choice { start: number; end: number; style: string; seed: number; lyrics_mode: LyricsMode }
+export interface Choice { start: number; end: number; style: string; seed: number; lyrics_mode: LyricsMode; video_start: number; tag_x?: number | null; tag_y?: number | null; crop?: Crop | null }
+/** The part of the video shown: x and y place the frame (0..1 of the room around it), zoom 2 = half as wide. */
+export type Crop = [x: number, y: number, zoom: number]
 export type Theme = Record<string, string>
 export interface StyleInfo {
+  palettes: { colors: string[]; accent: string }[]
   name: string; label: string; description: string; color_mode: string; effects: string[]; theme: Theme
 }
+export interface KnownObjects { found: { label: string; kind: 'recipe' | 'model' | 'emoji' | 'group'; prompt?: string } | null; recipes: string[] }
 export interface Insights {
   metrics: Metrics
   series: {
@@ -111,3 +122,15 @@ export function upload<T>(path: string, form: FormData, onProgress: (share: numb
 }
 
 export const fileUrl = (id: number, name: string) => `/api/videos/${id}/${name}`
+
+export interface Short {
+  id: string; url: string; title: string; description: string; tags: string[]; thumbnail: string; seconds: number | null
+  published: string | null; age_days: number | null
+  views: number | null; likes: number | null; comments: number | null; shares: number | null
+  subscribers: number | null; watched: number | null
+  ig: { url: string; views: number | null; likes: number | null; comments: number | null; shares: number | null; saved: number | null; watched: number | null } | null
+  made: { video_id: number; song: string; artist: string; style: string; layout: string; picture: string; object: string; part: string } | null
+}
+export interface Advice { kind: 'more' | 'less' | 'best' | 'note'; text: string }
+export interface Channel { shorts: Short[]; advice: { youtube: Advice[]; instagram: Advice[] }; error: string }
+export interface SongIdea { song: string; artist: string; why: string; platform: 'youtube' | 'instagram' | 'both'; layout: string }
