@@ -289,3 +289,93 @@ def test_csv_cannot_smuggle_formulas(data):
     with session() as s:
         make_video(s, title="=HYPERLINK(1)")
         assert "'=HYPERLINK(1)" in stats.export_csv(s)
+
+
+def _short(views, layout="lyrics as code", artist="A", age=10, **kw):
+    made = {"video_id": 1, "song": "S", "artist": artist, "style": "ice", "layout": layout, "picture": "music video",
+            "object": "", "part": "chorus"}
+    return {"title": "t", "views": views, "likes": views / 20, "subscribers": 1, "watched": 40.0, "age_days": age,
+            "made": made} | kw
+
+
+def test_advice_compares_groups_with_the_channel_average():
+    rows = [_short(3000, artist="Radiohead"), _short(2600, artist="Radiohead"), _short(900, "full-screen ASCII"),
+            _short(800, "full-screen ASCII"), _short(1000), _short(50_000, age=1)]  # the last is too young to count
+    advice = stats.advice(rows)
+    text = " ".join(a["text"] for a in advice)
+    more = [a["text"] for a in advice if a["kind"] == "more"]
+    less = [a["text"] for a in advice if a["kind"] == "less"]
+    assert any("Radiohead" in t for t in more) and any("full-screen ASCII" in t for t in less)
+    assert "50,000" not in text and "Based on 5 shorts" in text
+    assert stats.advice(rows[:2])[0]["kind"] == "note"  # too few to say anything
+
+
+def test_youtube_videos_in_batches_and_analytics_by_video():
+    asked = []
+
+    def handler(r):
+        asked.append(r.url.params.get("id", ""))
+        if "reports" in r.url.path:
+            assert r.url.params["dimensions"] == "video" and r.url.params["sort"] == "-views"
+            return httpx.Response(200, json={"columnHeaders": [{"name": "video"}, {"name": "subscribersGained"}],
+                                             "rows": [["v1", 4]]})
+        ids = r.url.params["id"].split(",")
+        return httpx.Response(200, json={"items": [{"id": i, "snippet": {
+            "channelId": "c", "title": i, "publishedAt": "2026-12-01T00:00:00Z", "tags": ["ascii"]},
+            "statistics": {"viewCount": "10"}} for i in ids]})
+
+    yt = youtube.YouTube(httpx.Client(transport=httpx.MockTransport(handler)), "t")
+    found = yt.videos([f"v{i}" for i in range(120)])
+    assert len(found) == 120 and len(asked) == 3 and found[0]["tags"] == ["ascii"]
+    assert found[0]["metrics"] == {"views": 10.0} and yt.by_video() == {"v1": {"subscribersGained": 4.0}}
+
+
+def test_channel_from_stored_numbers_with_instagram_and_song_ideas(data, monkeypatch):
+    t = now() - timedelta(days=10)
+    with session() as s:
+        for i, (artist, yt, ig) in enumerate((("Tame Impala", 900, 8000), ("Tame Impala", 800, 6000),
+                                               ("Radiohead", 3000, 200), ("Radiohead", 2600, 250), ("Djo", 700, 900))):
+            v = make_video(s, status="published", published_at=t, title=f"Song {i}", artist=artist,
+                           youtube_id=f"yt{i}", instagram_code=f"ig{i}", instagram_url=f"https://www.instagram.com/reel/ig{i}/")
+            for platform, views in (("youtube", yt), ("instagram", ig)):
+                s.add(MetricSnapshot(video_id=v.id, platform=platform, metric="views", value=views, captured_at=t))
+        s.commit()
+        out = stats.channel(s, [])
+        assert len(out["shorts"]) == 5 and out["shorts"][0]["ig"]["views"] == 200
+        more = {p: " ".join(a["text"] for a in out["advice"][p] if a["kind"] == "more")
+                for p in ("youtube", "instagram")}
+        assert "Radiohead" in more["youtube"] and "Tame Impala" in more["instagram"]
+
+        asked = []
+
+        def fake(prompt, schema, models, timeout):
+            asked.append(prompt)
+            return {"ideas": [{"song": "Song 1", "artist": "Tame Impala", "why": "made already", "platform": "both",
+                               "layout": "lyrics as code"},
+                              {"song": "Heat Waves", "artist": "Glass Animals", "why": "like Song 0",
+                               "platform": "instagram", "layout": "lyrics as code"}]}
+
+        monkeypatch.setattr(service.gemini, "ask", fake)
+        assert [i["song"] for i in service.song_ideas(s)] == ["Heat Waves"]  # songs already made are dropped
+        assert "Song 3 by Radiohead" in asked[0] and "Instagram 250 views" in asked[0]
+
+
+def test_gemini_moves_on_when_a_model_is_busy_or_silent(monkeypatch):
+    from asciivid import gemini
+    tried = []
+
+    def post(url, **kw):
+        tried.append(url.split("/")[-1].split(":")[0])
+        if len(tried) == 1:
+            raise httpx.ReadTimeout("silent")
+        if len(tried) == 2:
+            return httpx.Response(503, request=httpx.Request("POST", url))
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": '{"ok": 1}'}]}}]},
+                              request=httpx.Request("POST", url))
+
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    monkeypatch.setattr(gemini.httpx, "post", post)
+    assert gemini.ask("q", {}, ["a", "b", "c"]) == {"ok": 1} and tried == ["a", "b", "c"]
+    tried.clear()
+    with pytest.raises(httpx.ReadTimeout):  # the last one is not skipped
+        gemini.ask("q", {}, ["a"])

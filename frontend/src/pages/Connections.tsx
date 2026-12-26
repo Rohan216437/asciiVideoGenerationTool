@@ -27,6 +27,7 @@ function Card({ c, reload }: { c: Connection; reload: () => Promise<void> }) {
   const [leaving, setLeaving] = useState(false)
   const [address, setAddress] = useState('')
   const [token, setToken] = useState('')
+  const [account, setAccount] = useState('')
   const insta = c.platform === 'instagram'
   const pasted = insta && c.redirect_uri.startsWith('https://localhost') // nothing answers there, see below
   const login = () => run(async () => {
@@ -63,9 +64,10 @@ function Card({ c, reload }: { c: Connection; reload: () => Promise<void> }) {
         {!ok && insta && (
           <details>
             <summary className="text-soft hover:text-ink">Use a token from the Meta dashboard instead</summary>
-            <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); void run(async () => { await post('/connections/instagram/token', { token }); setToken(''); await reload() }) }}>
+            <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); void run(async () => { await post('/connections/instagram/token', { token, account }); setToken(''); setAccount(''); await reload() }) }}>
               <Field label="Access token"><input className="field" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} /></Field>
-              <Button type="submit" small disabled={token.trim().length < 20 || busy}>Save token</Button>
+              {token.trim().startsWith('EAA') && <Field label="Instagram account ID (the number next to the account on the Meta page)"><input className="field" inputMode="numeric" value={account} onChange={(e) => setAccount(e.target.value)} /></Field>}
+              <Button type="submit" small disabled={token.trim().length < 20 || (token.trim().startsWith('EAA') && !/^\d+$/.test(account.trim())) || busy}>Save token</Button>
             </form>
           </details>
         )}

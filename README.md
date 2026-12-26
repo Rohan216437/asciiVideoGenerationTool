@@ -193,6 +193,14 @@ video. Any problem falls back to the built-in phrases.
 
 Analytics (watch time, retention) lag about two days behind the view counts.
 
+**The Channel page** lists every short on the connected channel: views, likes, comments, new subscribers and how much
+of it people watch, with its title, description and tags, and for the shorts made here the song, layout, style and
+object, and the reel's Instagram views, likes and saves. On top it says, for YouTube and Instagram apart, what to make
+more and less of: layouts, pictures, styles, artists and parts of the song whose shorts get clearly more (or fewer)
+views than your average, plus your stand-outs. **Suggest new songs** asks Gemini (`GEMINI_API_KEY` in `.env`, free
+tier) for 8 songs you have not made yet, from how each of yours did, with the platform and layout to use. Shorts younger than 3 days and groups
+of a single short are left out of the comparisons. It costs about 3 units of the 10,000 YouTube allows a day.
+
 ## Connect Instagram (for the numbers)
 
 1. In the Instagram app, switch to a **professional account** (Settings → Account type → Creator). It is free.

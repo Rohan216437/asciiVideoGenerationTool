@@ -36,7 +36,7 @@ web form / CLI -> `Video` row -> `prepare` job -> user picks clip and style -> `
 | options | `config.py` + `config.yaml` (keep both in step); UI subset in `api/system.py` |
 | database fields | `db.py` (new columns are added to old databases automatically; give a scalar default) |
 | request bodies, JSON of a video | `api/schemas.py` + types in `frontend/src/api.ts` |
-| YouTube/Instagram numbers | `insights/`, `api/insights.py` |
+| YouTube/Instagram numbers | `insights/`, `api/insights.py`; Channel page: `service.channel` (every short, live), `stats.advice` (per platform), `service.song_ideas` (Gemini, `gemini.py`), `frontend/src/pages/Channel.tsx` |
 | command line | `cli.py` |
 | page: new video / pick a clip / result | `frontend/src/pages/NewVideo.tsx`, `video/ClipStep.tsx`, `video/Ready.tsx`, `video/Published.tsx` |
 | page: object fields, lyric and video sync | `frontend/src/video/ObjectFields.tsx`, `SyncEditor.tsx` + `sync.ts` |

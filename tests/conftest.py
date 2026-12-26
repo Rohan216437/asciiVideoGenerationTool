@@ -36,6 +36,7 @@ def data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("ASCIIVID_DATA", str(tmp_path / "data"))
     get_config.cache_clear()
     save_overrides({"separate": {"enabled": False}, "align": {"enabled": False}, "lyrics": {"use_lrclib": False},
+                    "objects": {"scene_llm": False},
                     "styles": {"preview_scale": 0.15, "preview_seconds": 0.5}, "output": {"fps": 12}})
     yield tmp_path / "data"
     get_config.cache_clear()
