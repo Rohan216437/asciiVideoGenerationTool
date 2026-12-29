@@ -64,7 +64,9 @@ Open <http://localhost:8000>. This starts the web server and the worker. To run 
    LRCLIB, then transcribes the vocals.
 2. **Pick a clip:** choose one of three suggested parts or drag your own, compare styles, preview 5 seconds, fix words
    or code if needed. Drag the frame under "The part of the picture" to choose which part of the video is shown, for example to leave out
-   lyrics that are written in it. The X and Y sliders under the preview put your username anywhere on the screen. If song, lyrics
+   lyrics that are written in it. The X and Y sliders under the preview put your username anywhere on the screen, and the same for the song
+   name, beat and letters, and (full screen) the lyrics; press "Preview 5 s" to see those two. "Your text on the
+   video" adds your own caption, movable like the username. If song, lyrics
    and video do not fit together, see [Matching song, lyrics and video](#matching-song-lyrics-and-video).
 3. **Render**, download, and upload it to YouTube and Instagram.
 4. **Paste both links.** After you confirm, the local mp4 is deleted and the page switches to the platform players.
@@ -130,7 +132,8 @@ lyrics, and the shots of the video.
 - **Lyrics:** drag a line or a single word. Or choose "Tap the words" and press space on every word as you hear it. If
   everything is early or late by the same amount, move all lyrics at once. Save before you render.
 - **Video** (only with a different song): drag it, or set where it starts. "Match cuts to the beat" moves it by at most
-  half a beat, so that as many cuts as possible land on one. A video that is too short starts over.
+  half a beat, so that as many cuts as possible land on one. A video shorter than the song plays backwards when it ends, then forwards again, until the song is over.
+  "End at" sets where it turns back, to leave out a black or broken ending.
 
 Bluetooth headphones play late, so use a cable or speakers for tapping. Lip movements of another song cannot be
 matched; only the cuts and the moment can.

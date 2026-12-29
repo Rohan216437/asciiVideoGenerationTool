@@ -100,17 +100,22 @@ def test_cuts_are_found_but_movement_and_flashes_are_not(tmp_path):
     assert clip("flash.mp4", lambda i: x if i != 60 else 255 - x * 0) == []
 
 
-def test_picture_starts_where_chosen_and_loops(silent):
+def test_picture_starts_where_chosen_and_plays_back_and_forth(silent):
     clip = compose.Clip(source=silent, source_size=(320, 180), fps=12, audio=None, start=40, end=50, words=None,
                         analysis=None, style=None, script="", title="", video_start=2.0)
     frames = list(compose.read_frames(clip, Config(), (32, 18), 120))
     blue = [int(np.argmax(f.mean((0, 1))) == 2) for f in frames]
     assert len(frames) == 120
-    # 1 s red, 3 s blue, then from the top: 3 s red, 3 s blue
-    for at, want in ((0.5, 0), (2.5, 1), (5.5, 0), (8.5, 1)):
+    # from 2 s: 1 s red, 3 s blue; backwards: 3 s blue, 1 s red; forwards again: 1 s red, 3 s blue
+    for at, want in ((0.5, 0), (2.5, 1), (5.5, 1), (7.6, 0), (8.4, 0), (9.5, 1)):
         assert blue[int(at * 12)] == want, at
+    changes = [i for i in range(1, 120) if blue[i] != blue[i - 1]]
+    assert len(changes) == 3 and changes[0] == pytest.approx(12, abs=1)  # red-blue, blue-red, red-blue: no jumps
     clip.video_start = 5.999  # nothing left after this point
     assert len(list(compose.read_frames(clip, Config(), (32, 18), 24))) == 24
+    clip.video_start, clip.video_end = 0.0, 2.5  # cut off before the blue part: it never shows
+    frames = list(compose.read_frames(clip, Config(), (32, 18), 120))
+    assert len(frames) == 120 and not any(np.argmax(f.mean((0, 1))) == 2 for f in frames)
 
 
 def test_song_link_is_only_downloaded_as_sound_and_can_be_replaced(client, silent, mp3, song, monkeypatch):  # noqa: F811

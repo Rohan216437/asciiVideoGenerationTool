@@ -27,7 +27,7 @@ web form / CLI -> `Video` row -> `prepare` job -> user picks clip and style -> `
 | beat effects | `render/effects.py` (subclass + `@register`, then list in a style) |
 | generated objects: what exists | `objects/*.yaml` (3D recipes), `objects/models/*.glb` (bundled models, CC BY: credit in caption), `objects.py` (lookup, aliases, image cut-out), `model3d.py` (.glb reader) |
 | generated objects: shapes, build animation, sky, camera | `render/scene.py` (`clouds` = shapes, `_join` = build timing, `_object` = drawing) |
-| text in the corner, handle, tab bar | `render/hud.py` |
+| text in the corner, handle, tab bar | `render/hud.py`; moved HUD block, subtitles, own text: `Video.places` (`hud`, `subtitles`, `note`), `Video.note` (drawn by `HandleTag`, not in previews) |
 | code panel text (displayed, never run) | `codegen.py`, `templates/code/*.j2`, `templates/verbs/*.yaml`; `Video.real_code` = `codegen.real_script` (the app's own source) |
 | code panel drawing, lyric highlight, scrolling | `render/codepanel.py`, `script.py`, `timeline.py` |
 | lyrics: finding, word timing | `lyrics.py`, `align.py` |
@@ -47,7 +47,7 @@ web form / CLI -> `Video` row -> `prepare` job -> user picks clip and style -> `
 | | `Video` row | `pipeline.Request` |
 |---|---|---|
 | video with its own sound | `source` | `source` |
-| video + other song | `source`, `song_source` | `source`, `song`; picture loops from `video_start` |
+| video + other song | `source`, `song_source` | `source`, `song`; picture plays back and forth between `video_start` and `video_end` (0 = file end; `compose.read_frames`) |
 | generated object + song | `source`, `object_text` / `object_image` / `object_caption` | `song` = row's `source`, `object=Wanted`; no picture file |
 
 `jobs.project_for` translates between the two.

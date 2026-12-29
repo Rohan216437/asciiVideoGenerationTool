@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Line } from '../src/api.ts'
-import { GAP, jumps, matchBeats, moveLine, moveWord, nextSpot, shiftAll, tapWord, tidy, videoTime } from '../src/video/sync.ts'
+import { GAP, backwards, jumps, matchBeats, moveLine, moveWord, nextSpot, shiftAll, tapWord, tidy, videoTime } from '../src/video/sync.ts'
 
 const line = (...starts: number[]): Line => ({
   text: 'x', words: starts.map((s, i) => ({ text: `w${i}`, start: s, end: s + 0.3, conf: 0.2, low: true })),
@@ -54,9 +54,12 @@ test('tapping goes from line to line and ends', () => {
   assert.equal(nextSpot(ls, [2, 0]), null)
 })
 
-test('the video starts over when it runs out', () => {
-  assert.equal(videoTime(3, 8, 10), 1)
-  assert.deepEqual(jumps([4], 2, 10, 15).map((t) => +t.toFixed(3)), [2, 8, 12])
+test('the video plays backwards when it runs out, then forwards again', () => {
+  assert.equal(videoTime(3, 8, 10), 9) // 8 to 10, then back: 9
+  assert.equal(videoTime(5, 8, 10), 9) // back at 8 after 4 s, forwards again
+  assert.ok(backwards(3, 8, 10) && !backwards(1, 8, 10) && !backwards(5, 8, 10))
+  // the cut at 4 s comes 2 s in and 2 s before the turn back to the start; the turn itself at 8 s
+  assert.deepEqual(jumps([4], 2, 10, 15).map((t) => +t.toFixed(3)), [2, 8, 14])
 })
 
 test('cuts are moved onto beats', () => {

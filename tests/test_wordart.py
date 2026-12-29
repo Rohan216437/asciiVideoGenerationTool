@@ -81,3 +81,7 @@ def test_sung_line_as_a_subtitle():
     cap.draw(during, 1.6)
     band = during[800 - cap.lh : 800]
     assert (before == 200).all() and (band < 120).any() and (band > 240).any()  # dark band, white letters
+    cap.x, cap.pad = 0.0, 20  # moved to the left edge
+    cap.draw(left := bright.copy(), 1.6)
+    xs = np.nonzero((left[800 - cap.lh : 800] > 240).any(axis=(0, 2)))[0]
+    assert 20 <= xs.min() < 40 and xs.max() < 300
