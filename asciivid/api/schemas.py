@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -37,9 +37,13 @@ class ClipChoice(BaseModel):
     seed: int
     lyrics_mode: LyricsMode = "in_code"
     video_start: float = Field(0, ge=0)  # only used with a separate song
+    video_end: float = Field(0, ge=0)  # where the picture turns back; 0 = the end of the video
     tag_x: float | None = Field(None, ge=0, le=1)  # where the handle sits; both empty = its usual place
     tag_y: float | None = Field(None, ge=0, le=1)
     crop: tuple[Share, Share, Annotated[float, Field(ge=1, le=8)]] | None = None  # x, y, zoom; None = the usual
+    # moved song name / beat / letters ("hud") and full-screen subtitles: x, y of the free room; left out = the usual
+    places: dict[Literal["hud", "subtitles", "note"], tuple[Share, Share]] = {}
+    note: str = Field("", max_length=300)  # the user's own text on the video, lines split by line breaks
 
     @model_validator(mode="after")
     def _order(self) -> ClipChoice:
@@ -47,6 +51,8 @@ class ClipChoice(BaseModel):
             raise ValueError("the clip is too short")
         if (self.tag_x is None) != (self.tag_y is None):
             raise ValueError("the position of the handle needs both x and y")
+        if self.video_end and self.video_end < self.video_start + 0.5:
+            raise ValueError("the video must end at least half a second after it starts")
         return self
 
     @property

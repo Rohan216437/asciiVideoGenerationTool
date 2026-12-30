@@ -9,9 +9,10 @@ import tempfile
 from collections import deque
 from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -50,16 +51,30 @@ class Clip:
     script: str
     title: str
     lyrics_mode: str = "in_code"
-    video_start: float | None = None  # the song is not the video's own: show the video from here, looping
+    video_start: float | None = None  # the song is not the video's own: show the video from here, back and forth
+    video_end: float | None = None  # ... to here; None = the end of the file
     tag: tuple[float, float] | None = None  # where the handle sits, 0..1 each way; None = its usual place
     object: Found | None = None
     show_tag: bool = True  # off in previews for the web page, which draws a movable one itself
     crop: Crop | None = None  # the part of the video that is shown; None = config's crop_x and crop_y
     phrases: list[str] | None = None  # word art: the object is written with these, on the whole screen
+    places: dict[str, Any] = field(default_factory=dict)  # moved "hud", "subtitles", "note": x, y of the free room
+    note: str = ""  # the user's own text on the video; like the handle, not in previews (the page draws it)
 
     @property
     def length(self) -> float:
         return self.end - self.start
+
+
+NOTE_SIZE, NOTE_AT = 54, (0.5, 0.2)  # the user's own text: px and its usual place
+SUBTITLE_SIZE = 52  # px of the sung line under word art and of the full-screen subtitles
+
+
+def subtitle_default(cfg: Config) -> tuple[float, float]:
+    """Where the full-screen subtitles sit unless moved, as x, y of the free room (what `places` holds)."""
+    c, pad, height = cfg.layout, HandleTag.PAD, 2 * round(SUBTITLE_SIZE * 1.3)
+    bottom = c.height - SAFE_BOTTOM - 4 * HandleTag.LINE * c.hud_font_size - 10  # as `Composer._low`
+    return 0.5, (bottom - height - pad) / (c.height - 2 * pad - height)
 
 
 def canvas(cfg: Config, mode: str) -> Config:
@@ -115,16 +130,21 @@ class Composer:
             cfg.ascii.glyph_aspect, cfg.ascii.temporal_smoothing, letters, extra, words,
         )
         # the sung line: below the word art, or as subtitles when the picture fills the screen
-        self.caption = Caption(clip.words.clipped(clip.start, clip.end - end), self.L.W, self.L.px(52),
+        self.caption = Caption(clip.words.clipped(clip.start, clip.end - end), self.L.W, self.L.px(SUBTITLE_SIZE),
                                self._low() - self.L.px(10), shade=not words) \
             if words or clip.lyrics_mode == "full_ascii" else None
+        if self.caption and (at := clip.places.get("subtitles")):
+            c, pad = self.caption, self.L.px(HandleTag.PAD)
+            c.x, c.pad, c.bottom = at[0], pad, pad + round(at[1] * max(0, self.L.H - 2 * pad - c.height)) + c.height
         self.endcard = EndCard(self.ascii, cfg.brand.handle, clip.length - end, end) if end else None
         self.scene = self._scene(end) if clip.object else None
         self.hud = Hud(cfg, self.L, clip.style, clip.title, clip.analysis.tempo,
-                       self.scene.stats(0) if self.scene else "")
+                       self.scene.stats(0) if self.scene else "", clip.places.get("hud"))
         self.tag = None
         if clip.show_tag and (clip.tag or cfg.layout.hud):
             self.tag = HandleTag(cfg, self.L, clip.tag, clip.length - end if clip.tag and end else None)
+        self.note = HandleTag(cfg, self.L, clip.places.get("note") or NOTE_AT, clip.length - end if end else None,
+                              clip.note, NOTE_SIZE, "Bold") if clip.show_tag and clip.note.strip() else None
         self.window = Window(cfg, self.L)
         self.full = clip.lyrics_mode == "full_ascii"
         if self.full:
@@ -157,7 +177,8 @@ class Composer:
         seconds = self.frames / self.fps if self.frames < self.total else self.clip.length - endcard
         cell = self.L.ascii_h / g.rows
         top = self.L.px(SAFE_TOP if self.clip.lyrics_mode == "full_ascii" else 54)
-        low = self.caption.bottom - self.caption.height - self.L.px(20) if self.caption else self._low()
+        moved = "subtitles" in self.clip.places  # then the object keeps its usual room
+        low = self.caption.bottom - self.caption.height - self.L.px(20) if self.caption and not moved else self._low()
         return Scene(self.object, g.cols, g.rows, g.aspect, seconds, self.env.beat_times,
                      self.clip.analysis.tempo, self.clip.style.seed, round(top / cell), round(low / cell) - 2)
 
@@ -185,6 +206,8 @@ class Composer:
             out[L.code_y :] = self.code.render(f)
         if self.tag:
             self.tag.draw(out, f)
+        if self.note:
+            self.note.draw(out, f)
         self.window.apply(out)
         return out
 
@@ -233,24 +256,43 @@ def _decode(clip: Clip, cfg: Config, size: tuple[int, int], start: float, count:
             p.wait()
 
 
+BACKWARDS_PIECE = 2.0  # seconds decoded at a time while playing backwards, so that memory stays small
+
+
 def read_frames(clip: Clip, cfg: Config, size: tuple[int, int], count: int) -> Iterator[np.ndarray]:
-    """Exactly `count` source frames. If the picture ends before the song, the last frame stays; a video that was
-    combined with another song starts over instead."""
-    loop = clip.video_start is not None
+    """Exactly `count` source frames. If the picture ends before the song, it plays backwards to where it began,
+    then forwards again, and so on."""
     at = clip.start if clip.video_start is None else clip.video_start
-    while count:
-        last = None
+    span, last = 0, None  # frames from `at` to the end of the picture
+    while True:
         try:
-            for last in _decode(clip, cfg, size, at, count):
-                count -= 1
+            end = clip.video_end or 0
+            first = min(count, max(1, round((end - at) * float(clip.fps)))) if end > at else count
+            for last in _decode(clip, cfg, size, at, first):
+                span += 1
                 yield last
-        except MediaError:  # a start right at the end of the video has no frame left
-            if not loop or not at:
+            break
+        except MediaError:  # a start right at the end of the video has no frame left: from the top then
+            if not at or clip.video_start is None:
                 raise
-        if not loop:
-            yield from [last] * count
-            return
-        at = 0.0
+            at = 0.0
+    count -= span
+    if span < 2:
+        yield from [last] * count
+        return
+    fps, piece = float(clip.fps), max(1, round(BACKWARDS_PIECE * float(clip.fps)))
+    while count > 0:
+        top = span - 1  # backwards from the frame before the last, which was just shown
+        while top > 0 and count > 0:
+            low = max(0, top - piece)
+            frames = list(_decode(clip, cfg, size, at + low / fps, top - low))[::-1][:count]
+            count -= len(frames)
+            yield from frames
+            top = low
+        if count > 0:  # forwards from the second frame
+            for frame in _decode(clip, cfg, size, at + 1 / fps, min(count, span - 1)):
+                count -= 1
+                yield frame
 
 
 def _encoder_args(clip: Clip, cfg: Config, comp: Composer, seconds: float, out: Path, quick: bool) -> list[str]:

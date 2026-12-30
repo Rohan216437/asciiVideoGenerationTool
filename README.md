@@ -133,7 +133,8 @@ lyrics, and the shots of the video.
   everything is early or late by the same amount, move all lyrics at once. Save before you render.
 - **Video** (only with a different song): drag it, or set where it starts. "Match cuts to the beat" moves it by at most
   half a beat, so that as many cuts as possible land on one. A video shorter than the song plays backwards when it ends, then forwards again, until the song is over.
-  "End at" sets where it turns back, to leave out a black or broken ending.
+  "End at" sets where it turns back, to leave out a black or broken ending. A video with its own sound (upload or
+  link) can show another part of its picture: tick "Show another part of the video" and set from and to.
 
 Bluetooth headphones play late, so use a cable or speakers for tapping. Lip movements of another song cannot be
 matched; only the cuts and the moment can.

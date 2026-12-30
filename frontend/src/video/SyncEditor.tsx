@@ -3,19 +3,19 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEv
 import { fileUrl, put, type ClipData, type Line, type Video } from '../api'
 import { clockExact } from '../format'
 import { Button, cx, Notice, useAction } from '../ui'
-import { jumps, matchBeats, moveLine, moveWord, nextSpot, shiftAll, tapWord, videoTime, type Spot } from './sync'
+import { backwards, jumps, matchBeats, moveLine, moveWord, nextSpot, shiftAll, tapWord, videoTime, type Spot } from './sync'
 import type { Range } from './Waveform'
 
 interface Props {
   video: Video; data: ClipData; range: Range; withLyrics: boolean; locked: boolean; otherPlaying: boolean
-  videoStart: number; onVideoStart: (s: number) => void
+  videoStart: number; onVideoStart: (s: number) => void; videoEnd: number; onVideoEnd: (s: number) => void
   onPlay: () => void; onDirty: (d: boolean) => void; onSaved: () => Promise<void>
 }
 
 const signed = (n: number) => `${n > 0 ? '+' : '−'}${Math.abs(n)}`
 
 export default function SyncEditor({
-  video: v, data, range, withLyrics, locked, otherPlaying, videoStart, onVideoStart, onPlay, onDirty, onSaved,
+  video: v, data, range, withLyrics, locked, otherPlaying, videoStart, onVideoStart, videoEnd, onVideoEnd, onPlay, onDirty, onSaved,
 }: Props) {
   const [lines, setLines] = useState<Line[]>(data.words.lines)
   const [past, setPast] = useState<Line[][]>([])
@@ -38,22 +38,24 @@ export default function SyncEditor({
   const { start, end } = range
   const length = end - start, textEnd = end - data.endcard
   const hasVideo = data.has_video && v.own_song
-  const total = data.video_duration
+  const total = data.video_duration, turn = videoEnd || total // where the picture turns back
 
   // -- playing: the song leads, the picture follows ------------------------------------------------
 
   const follow = useCallback((now: number, running: boolean) => {
     const p = picture.current
     if (!p || p.readyState < 1) return
-    const want = Math.min(videoTime(Math.max(0, now - start), videoStart, total), Math.max(0, p.duration - 0.04))
+    const t = Math.max(0, now - start)
+    const want = Math.min(videoTime(t, videoStart, turn), Math.max(0, p.duration - 0.04))
     const off = p.currentTime - want
-    if (!running) { if (!p.paused) p.pause(); if (Math.abs(off) > 0.015) p.currentTime = want; return }
+    // a video element cannot play backwards, so then it is stepped like when paused
+    if (!running || backwards(t, videoStart, turn)) { if (!p.paused) p.pause(); if (Math.abs(off) > 0.015 && (!running || !p.seeking)) p.currentTime = want; return }
     if (Math.abs(off) > 0.2) { if (!p.seeking) p.currentTime = want }
     // small differences are caught up by running a little faster or slower, which does not stutter
     const speed = rate * (Math.abs(off) > 0.2 ? 1 : Math.min(1.25, Math.max(0.75, 1 - off * 2)))
     if (Math.abs(p.playbackRate - speed) > 0.01) p.playbackRate = speed
     if (p.paused) void p.play().catch(() => {})
-  }, [start, videoStart, total, rate])
+  }, [start, videoStart, turn, rate])
 
   const stop = useCallback(() => { audio.current?.pause(); setPlaying(false); setTap(null) }, [])
   const seek = useCallback((t: number) => {
@@ -130,7 +132,7 @@ export default function SyncEditor({
 
   const clampVideo = useCallback((s: number) => Math.round(Math.min(Math.max(s, 0), Math.max(0, total - 0.1)) * 1000) / 1000, [total])
   const beats = useMemo(() => data.beats.filter((b) => b >= start && b <= end).map((b) => b - start), [data.beats, start, end])
-  const cuts = useMemo(() => (hasVideo ? jumps(data.cuts, videoStart, total, length) : []), [hasVideo, data.cuts, videoStart, total, length])
+  const cuts = useMemo(() => (hasVideo ? jumps(data.cuts, videoStart, turn, length) : []), [hasVideo, data.cuts, videoStart, turn, length])
 
   const current = withLyrics ? visible.findLast(({ l }) => l.words[0].start <= time + 0.1) ?? visible[0] : undefined
   const shownLine = tap ? lines[tap[0]] : current?.l
@@ -189,12 +191,16 @@ export default function SyncEditor({
           <Button small look="quiet" disabled={!past.length || Boolean(tap)} onClick={() => { setLines(past.at(-1)!); setPast(past.slice(0, -1)) }}>Undo</Button>
         </>}
       </Row>}
-      {hasVideo && <Row title="Video" note={`It starts at ${clockExact(videoStart)} of ${clockExact(total)}.${videoStart + length > total ? ' It is too short for this part, so it starts over.' : ''}`}>
+      {hasVideo && <Row title="Video" note={`It plays from ${clockExact(videoStart)} to ${clockExact(turn)} of ${clockExact(total)}.${videoStart + length > turn ? ' That is shorter than the clip, so it then plays backwards and forwards again.' : ''} Move the end to leave out a black or broken ending.`}>
         <Nudge label="Move the video" steps={[-1, -0.05, 0.05, 1]} onStep={(by) => onVideoStart(clampVideo(videoStart - by))} />
         <Button small disabled={!cuts.length || beats.length < 2} title={cuts.length ? undefined : 'The video has no cuts in this part'}
-          onClick={() => onVideoStart(clampVideo(matchBeats(data.cuts, beats, videoStart, total, length)))}>Match cuts to the beat</Button>
+          onClick={() => onVideoStart(clampVideo(matchBeats(data.cuts, beats, videoStart, turn, length)))}>Match cuts to the beat</Button>
         <label className="flex min-w-48 flex-1 items-center gap-2 text-sm text-soft">Start at
-          <input type="range" className="min-w-0 flex-1" min={0} max={Math.max(0, total - 1)} step={0.1} value={videoStart} onChange={(e) => onVideoStart(clampVideo(Number(e.target.value)))} /></label>
+          <input type="range" className="min-w-0 flex-1" min={0} max={Math.max(0, total - 1)} step={0.1} value={videoStart} onChange={(e) => { const s = clampVideo(Number(e.target.value)); onVideoStart(s); if (videoEnd && videoEnd < s + 0.5) onVideoEnd(0) }} /></label>
+        <label className="flex min-w-48 flex-1 items-center gap-2 text-sm text-soft">End at
+          <input type="range" className="min-w-0 flex-1" min={Math.min(total, videoStart + 0.5)} max={total} step={0.05} value={turn}
+            onChange={(e) => { const s = Number(e.target.value); onVideoEnd(s >= total - 0.025 ? 0 : Math.round(s * 1000) / 1000) }} />
+          <span className="num font-mono text-ink">{clockExact(turn)}</span></label>
       </Row>}
       {v.own_song && !data.has_video && <p className="text-sm text-soft">This video was prepared before the sync editor existed, so it cannot be shown here. The slider under the length still moves it.</p>}
       {broken && <Notice tone="warn">The song could not be played in this browser.</Notice>}

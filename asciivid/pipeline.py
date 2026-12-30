@@ -280,9 +280,11 @@ class Project:
 
     def clip(self, start: float, end: float, style: Style, mode: str, video_start: float = 0,
              save_script: bool = True, tag: tuple[float, float] | None = None, show_tag: bool = True,
-             crop: compose.Crop | None = None) -> compose.Clip:
-        """`video_start` is where the picture begins when the song comes from somewhere else, `tag` where the
-        handle sits."""
+             crop: compose.Crop | None = None, video_end: float = 0,
+             places: dict[str, Any] | None = None, note: str = "") -> compose.Clip:
+        """`video_start` is where the picture begins when the song comes from somewhere else, `video_end` where it
+        turns back (0 = the end of the file). With the video's own sound the picture follows the sound, unless
+        `video_end` picks a part of it. `tag` is where the handle sits."""
         m = self.media()
         want = self.req.object
         if want and want.word_art:
@@ -291,6 +293,7 @@ class Project:
         if not source and not self.req.object:
             raise MediaError("The source video is no longer on disk.")
         words, an = self.words(), self.analysis()
+        part = bool(self.req.song or video_end)  # the picture is not the sound's own moment
         wav = self.path("audio.wav")
         return compose.Clip(
             source=source, source_size=(m["width"], m["height"]), fps=self.fps(),
@@ -298,7 +301,8 @@ class Project:
             words=words, analysis=clip_pick.lyric_sections(words, an), style=style,
             script="" if mode == "full_ascii" else self.script(start, end, style, mode, save_script, crop),
             title=self.title, lyrics_mode=mode,
-            video_start=video_start % max(m["duration"], 0.1) if self.req.song else None, tag=tag,
+            video_start=video_start % max(m["duration"], 0.1) if part else None, tag=tag,
+            video_end=(video_end or None) if part else None, places=places or {}, note=note,
             show_tag=show_tag, object=find(self.req.object) if self.req.object else None, crop=crop,
             phrases=wordart.phrases(want.word_art, want.word_art_text, [x.text for x in words.clipped(start, end)],
                                     self.title) if want and want.word_art else None,
@@ -307,18 +311,20 @@ class Project:
     def preview(self, start: float, end: float, style: Style, mode: str, out: Path, seconds: float, scale: float,
                 progress: Callable[..., None] = lambda *_: None, video_start: float = 0,
                 tag: tuple[float, float] | None = None, show_tag: bool = True,
-                crop: compose.Crop | None = None) -> None:
-        clip = self.clip(start, end, style, mode, video_start, False, tag, show_tag, crop)
+                crop: compose.Crop | None = None, video_end: float = 0, places: dict[str, Any] | None = None) -> None:
+        clip = self.clip(start, end, style, mode, video_start, False, tag, show_tag, crop, video_end, places)
         compose.render(clip, self.cfg, out, scale, seconds, progress)
 
     def render(self, start: float, end: float, style: Style, mode: str, out: Path,
                video_start: float = 0, tag: tuple[float, float] | None = None,
-               crop: compose.Crop | None = None) -> dict[str, Any]:
+               crop: compose.Crop | None = None, video_end: float = 0,
+               places: dict[str, Any] | None = None, note: str = "") -> dict[str, Any]:
         """The final video plus its cover. Cleaning up is a separate step, so a failure keeps the files."""
         self.restore_media()
         if mode != "full_ascii":
             self._report("codegen", 0.1, "Writing the code panel")
-        clip = self.clip(start, end, style, mode, video_start, tag=tag, crop=crop)
+        clip = self.clip(start, end, style, mode, video_start, tag=tag, crop=crop, video_end=video_end, places=places,
+                         note=note)
         write_json(self.path("style.json"), style.model_dump())
         comp = compose.render(clip, self.cfg, out,
                               progress=lambda p, msg: self._report("render", 0.1 + 0.86 * p, f"Rendering {msg}"))

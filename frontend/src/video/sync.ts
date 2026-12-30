@@ -63,26 +63,37 @@ export const nextSpot = (lines: Line[], [li, wi]: Spot): Spot | null => {
   return n < 0 ? null : [n, 0]
 }
 
-/** Second of the video shown `t` seconds into the clip. Like the render: it starts over when it runs out. */
-export const videoTime = (t: number, start: number, duration: number) => (start + t) % duration
+/** Whether the video plays backwards `t` seconds into the clip. Like the render: at `end` it turns back to
+ * `start`, then plays forwards again. */
+export const backwards = (t: number, start: number, end: number) => end > start && t % (2 * (end - start)) > end - start
 
-/** Where the picture jumps during the clip, in seconds from its start: cuts, and the video starting over. */
-export function jumps(cuts: number[], start: number, duration: number, length: number): number[] {
-  const out: number[] = []
-  for (let pass = -start; pass < length; pass += duration) out.push(...[0, ...cuts].map((c) => pass + c).filter((t) => t > 0.01 && t < length))
-  return out
+/** Second of the video shown `t` seconds into the clip. */
+export function videoTime(t: number, start: number, end: number): number {
+  const span = end - start
+  if (span <= 0) return start
+  const k = t % (2 * span)
+  return start + (k <= span ? k : 2 * span - k)
+}
+
+/** Where the picture jumps during the clip, in seconds from its start: cuts, and the video turning around. */
+export function jumps(cuts: number[], start: number, end: number, length: number): number[] {
+  const span = end - start, inside = cuts.filter((c) => c > start && c < end), out: number[] = []
+  for (let pass = 0; span > 0 && pass < length; pass += 2 * span) {
+    out.push(...inside.map((c) => pass + c - start), pass + span, ...inside.map((c) => pass + 2 * span - (c - start)).reverse(), pass + 2 * span)
+  }
+  return out.filter((t) => t > 0.01 && t < length)
 }
 
 /** A new start for the video, at most half a beat away, that puts as many jumps as possible on a beat. */
-export function matchBeats(cuts: number[], beats: number[], start: number, duration: number, length: number): number {
+export function matchBeats(cuts: number[], beats: number[], start: number, end: number, length: number): number {
   const steps = beats.slice(1).map((b, i) => b - beats[i]).sort((a, b) => a - b)
   if (!steps.length) return start
   const half = Math.min(steps[steps.length >> 1], 1) / 2
   let best = start, top = -1
   for (let d = -half; d <= half + 1e-9; d += 0.01) {
     const s = start + d
-    if (s < 0 || s >= duration) continue
-    const score = jumps(cuts, s, duration, length).reduce((sum, t) => {
+    if (s < 0 || s >= end - 0.5) continue
+    const score = jumps(cuts, s, end, length).reduce((sum, t) => {
       const off = Math.min(...beats.map((b) => Math.abs(b - t)))
       return sum + Math.exp(-((off / 0.05) ** 2))
     }, 0) - Math.abs(d) * 0.01 // of two equal places the nearer one wins

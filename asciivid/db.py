@@ -56,9 +56,12 @@ class Video(SQLModel, table=True):
     clip_type: str = ""
     clip_reason: str = ""
     video_start: float = 0  # where the picture begins when the song is a separate one
+    video_end: float = 0  # where it turns back; 0 = the end of the file
     tag_x: float | None = None  # where the handle sits, 0..1 of the free room; None = its usual place
     tag_y: float | None = None
     crop: list[float] | None = Field(default=None, sa_column=Column(JSON))  # x, y, zoom of the part shown
+    places: dict[str, list[float]] | None = Field(default=None, sa_column=Column(JSON))  # moved "hud", "subtitles"...
+    note: str = ""  # the user's own text on the video
     lyrics_mode: str = "in_code"
     real_code: bool = False  # the code panel shows this app's own source instead of the written-up script
 

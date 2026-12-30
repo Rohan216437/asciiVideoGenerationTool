@@ -33,7 +33,8 @@ def stat_text(kind: str, f: Frame, tempo: float) -> str:
 
 
 class HandleTag:
-    """The @handle on the picture. It can sit anywhere on the screen, also on the code.
+    """The @handle on the picture, or the user's own `text` (lines centred, smaller when too wide). It can sit
+    anywhere on the screen, also on the code.
 
     A position is a share of the free room, so 0 and 1 touch the margins and the tag never leaves the screen.
     """
@@ -42,20 +43,25 @@ class HandleTag:
     LINE = 1.45  # line height / font size
     FADE = 0.4  # seconds to make way for the end card, which shows the handle in large letters
 
-    def __init__(self, cfg: Config, layout: Layout, at: tuple[float, float] | None, gone_after: float | None) -> None:
-        self.text = f"@{cfg.brand.handle}"
+    def __init__(self, cfg: Config, layout: Layout, at: tuple[float, float] | None, gone_after: float | None,
+                 text: str = "", size: int = 0, weight: str = "Medium") -> None:
+        self.lines = [x.strip() for x in text.strip().splitlines()] if text.strip() else [f"@{cfg.brand.handle}"]
         self.gone_after = gone_after
-        self.size = layout.px(cfg.layout.hud_font_size, 5)
-        self.lh = round(self.size * self.LINE)
-        self.font = fonts.font_path("JetBrainsMono", "Medium")
+        self.font = fonts.font_path("JetBrainsMono", weight)
         pad = layout.px(self.PAD)
+        self.size = layout.px(size or cfg.layout.hud_font_size, 5)
+        w = max(fonts.measure(t, self.font, self.size) for t in self.lines)
+        if w > layout.W - 2 * pad:  # too wide: smaller letters (the page does the same)
+            self.size = max(5, int(self.size * (layout.W - 2 * pad) / w))
+            w = max(fonts.measure(t, self.font, self.size) for t in self.lines)
+        self.w, self.lh = w, round(self.size * self.LINE)
+        tall = self.lh * len(self.lines)
         x, y = at or self.default(cfg)
-        w = fonts.measure(self.text, self.font, self.size)
         self.x = pad + round(x * max(0.0, layout.W - 2 * pad - w))
-        self.y = pad + round(y * max(0, layout.H - 2 * pad - self.lh))
+        self.y = pad + round(y * max(0, layout.H - 2 * pad - tall))
         # soft shade, cut to the part of the screen it touches
         m = self.lh
-        box = np.zeros((self.lh + 4 * m, int(w) + 4 * m), np.float32)
+        box = np.zeros((tall + 4 * m, int(w) + 4 * m), np.float32)
         box[2 * m - m // 3 : -2 * m + m // 3, 2 * m - m // 2 : -2 * m + m // 2] = 1
         box = cv2.GaussianBlur(box, (0, 0), max(1.0, m * 0.7))
         x0, y0 = self.x - 2 * m, self.y - 2 * m
@@ -77,13 +83,20 @@ class HandleTag:
             return
         region = frame[self.area]
         region[:] = (region * (1 - 0.72 * alpha * self.shade)).astype(np.uint8)
-        fonts.draw(frame, self.text, self.x, self.y, self.lh, mix(legible(f.accent, 150), DIM, 0.25), self.size,
-                   self.font, 0.92 * alpha)
+        color = mix(legible(f.accent, 150), DIM, 0.25)
+        for k, text in enumerate(self.lines):
+            fonts.draw(frame, text, round(self.x + self.w / 2), self.y + k * self.lh, self.lh, color, self.size,
+                       self.font, 0.92 * alpha, anchor="m")
 
 
 class Hud:
+    """Time in the top corner, and song name, a beat number and the letter count in a block of three rows. `at`
+    moves the block like the handle: a share of the free room."""
+
+    ROWS = 3
+
     def __init__(self, cfg: Config, layout: Layout, style: Style, title: str, tempo: float,
-                 widest_stat: str = "") -> None:
+                 widest_stat: str = "", at: tuple[float, float] | None = None) -> None:
         self.cfg, self.L, self.style, self.tempo = cfg, layout, style, tempo
         self.handle = f"@{cfg.brand.handle}"
         self.title = title.lower()
@@ -95,14 +108,19 @@ class Hud:
         W, H = layout.W, layout.ascii_h
         full = layout.ascii_h >= layout.H
         self.top = layout.px(SAFE_TOP) if full else self.pad
-        self.bottom = H - (layout.px(SAFE_BOTTOM) if full else self.pad) - 3 * self.lh  # first of three rows
+        self.bottom = H - (layout.px(SAFE_BOTTOM) if full else self.pad) - self.ROWS * self.lh  # first row
         while len(self.title) > 4 and fonts.measure(self.title, self.font, self.size) > W * 0.7:
             self.title = self.title[:-2].rstrip() + "…"
         # soft shade behind the text, so it reads on any picture
         shade = np.zeros((H, W), np.float32)
         widest = max(fonts.measure(t, self.font, self.size) for t in (self.title, "letters 88888", widest_stat))
-        low = self.bottom + 3 * self.lh + self.lh // 3 if full else H
-        shade[self.bottom - self.lh // 3 : low, : int(self.pad + widest + self.lh)] = 1
+        self.left = self.pad
+        if at:
+            self.left = self.pad + round(at[0] * max(0, W - 2 * self.pad - widest))
+            self.bottom = self.pad + round(at[1] * max(0, H - 2 * self.pad - self.ROWS * self.lh))
+        low = self.bottom + self.ROWS * self.lh + self.lh // 3 if full or at else H
+        high = max(0, self.bottom - self.lh // 3)
+        shade[high:low, max(0, self.left - self.pad) : int(self.left + widest + self.lh)] = 1
         tw = fonts.measure("t 88.88s", self.font, self.size)
         high = self.top - self.lh // 3 if full else 0
         shade[high : self.top + self.lh + self.lh // 3, int(W - self.pad - tw - self.lh) :] = 1
@@ -123,8 +141,16 @@ class Hud:
             (f"letters {letters}", DIM),
         ]
         for k, (text, color) in enumerate(rows):
-            fonts.draw(panel, text, self.pad, self.bottom + k * self.lh, self.lh, color, self.size, self.font, 0.92)
+            fonts.draw(panel, text, self.left, self.bottom + k * self.lh, self.lh, color, self.size, self.font, 0.92)
         return panel
+
+    @classmethod
+    def default(cls, cfg: Config) -> tuple[float, float]:
+        """Where the block of three rows sits unless moved, in the units of `at`."""
+        c, pad = cfg.layout, HandleTag.PAD
+        lh, H = round(c.hud_font_size * HandleTag.LINE), min(c.ascii_height, c.height)
+        bottom = H - (SAFE_BOTTOM if c.ascii_height >= c.height else pad) - cls.ROWS * lh
+        return 0.0, (bottom - pad) / max(1, H - 2 * pad - cls.ROWS * lh)
 
     def _watermark(self, panel: np.ndarray, f: Frame) -> None:
         c = self.cfg.layout

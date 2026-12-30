@@ -89,6 +89,7 @@ class Caption:
 
     def __init__(self, lines: list[Line], width: int, size: int, bottom: int, shade: bool = False) -> None:
         self.font, self.size, self.width, self.bottom, self.shade = serif(bold=True), size, width, bottom, shade
+        self.x, self.pad = 0.5, 0  # each row's place across: a share of the room beside it, 0.5 = centred
         self.lh = round(size * 1.3)
         self.lines = [(x.start, x.end, self._wrap(x.text)) for x in lines]
 
@@ -111,11 +112,13 @@ class Caption:
                 fade = max(0.0, min(1.0, (t - start + 0.1) / 0.15, (end + 0.6 - t) / 0.3))
                 for k, text in enumerate(rows):
                     y = self.bottom - (len(rows) - k) * self.lh
+                    w = fonts.measure(text, self.font, self.size)
+                    mid = round(self.pad + self.x * max(0.0, self.width - 2 * self.pad - w) + w / 2)
                     if self.shade:
-                        half, pad = round(fonts.measure(text, self.font, self.size)) // 2 + self.lh // 3, self.lh // 8
-                        x0, x1 = max(0, self.width // 2 - half), min(self.width, self.width // 2 + half)
+                        half, pad = round(w) // 2 + self.lh // 3, self.lh // 8
+                        x0, x1 = max(0, mid - half), min(self.width, mid + half)
                         band = out[max(0, y - pad) : y + self.lh + pad, x0:x1]
                         band[:] = band * (1 - 0.6 * fade)
-                    fonts.draw(out, text, self.width // 2, y, self.lh, np.full(3, 250.0), self.size, self.font, fade,
+                    fonts.draw(out, text, mid, y, self.lh, np.full(3, 250.0), self.size, self.font, fade,
                                anchor="m")
                 return

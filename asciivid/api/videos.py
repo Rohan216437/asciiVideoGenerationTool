@@ -15,7 +15,7 @@ from sqlmodel import Session, col, delete, select
 from .. import objects, styles
 from ..align import postprocess
 from ..clip_pick import classify
-from ..compose import canvas
+from ..compose import NOTE_AT, NOTE_SIZE, canvas, subtitle_default
 from ..config import LyricsMode, get_config
 from ..data import Line, SongWords, Word, read_json, write_json
 from ..db import Job, MetricSeries, MetricSnapshot, Video, now, session, videos_dir, work_dir
@@ -24,7 +24,7 @@ from ..ingest import check_url, split_title
 from ..insights import service, stats
 from ..jobs import OBJECT_STYLE, approve, enqueue, preview_name, project_for, suggest
 from ..render.codepanel import theme_css
-from ..render.hud import HandleTag
+from ..render.hud import HandleTag, Hud
 from .schemas import (
     ClipChoice,
     DetailsIn,
@@ -236,11 +236,15 @@ def clip_data(v: Vid) -> dict[str, Any]:
         # what the crop frame on the page needs: the panel's shape per layout and the usual place of the frame
         "panel": {m: canvas(cfg, m).layout.width / canvas(cfg, m).layout.ascii_height for m in get_args(LyricsMode)},
         "crop": [cfg.ascii.crop_x, cfg.ascii.crop_y],
+        "note": {"size": NOTE_SIZE / cfg.layout.width, "default": NOTE_AT},  # the user's own text, drawn like the tag
         "tag": {
             "text": f"@{cfg.brand.handle}", "size": cfg.layout.hud_font_size / cfg.layout.width,
             "pad": HandleTag.PAD / cfg.layout.width, "line": HandleTag.LINE,
             "default": {m: HandleTag.default(canvas(cfg, m)) if cfg.layout.hud else None for m in get_args(LyricsMode)},
         },
+        # usual places of what can be moved besides the handle, for the sliders
+        "places": {"hud": {m: Hud.default(canvas(cfg, m)) if cfg.layout.hud else None for m in get_args(LyricsMode)},
+                   "subtitles": subtitle_default(canvas(cfg, "full_ascii"))},
         "min_length": min(cfg.clip.min_length, an.duration), "max_length": min(cfg.clip.max_length, an.duration),
     }
 
@@ -414,7 +418,7 @@ def approve_clip(v: Vid, s: Db, body: ClipChoice) -> dict[str, Any]:
     _need(v, "awaiting_clip")
     _check_clip(v, body)
     approve(s, v, body.start, body.end, body.style, body.seed, body.lyrics_mode, body.video_start,
-            body.tag, body.crop)
+            body.tag, body.crop, body.video_end, body.places, body.note)
     return video_out(v)
 
 

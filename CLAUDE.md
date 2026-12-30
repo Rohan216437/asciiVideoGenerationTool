@@ -46,7 +46,7 @@ web form / CLI -> `Video` row -> `prepare` job -> user picks clip and style -> `
 ## Three kinds of input
 | | `Video` row | `pipeline.Request` |
 |---|---|---|
-| video with its own sound | `source` | `source` |
+| video with its own sound | `source` | `source`; picture follows the sound, or plays back and forth over `video_start`..`video_end` when an end is set |
 | video + other song | `source`, `song_source` | `source`, `song`; picture plays back and forth between `video_start` and `video_end` (0 = file end; `compose.read_frames`) |
 | generated object + song | `source`, `object_text` / `object_image` / `object_caption` | `song` = row's `source`, `object=Wanted`; no picture file |
 

@@ -1,7 +1,7 @@
 /** Choose the part of the song, the look and the code, then render. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  del, fileUrl, get, post, put, type Choice, type Crop, type ClipData, type LyricsMode, type StyleInfo, type Theme, type Video, type Words,
+  del, fileUrl, get, post, put, type Choice, type Crop, type ClipData, type LyricsMode, type Places, type StyleInfo, type Theme, type Video, type Words,
 } from '../api'
 import { clock, clockExact } from '../format'
 import { remember, useLive } from '../live'
@@ -30,7 +30,13 @@ function Editor({ v, data, reload }: { v: Video; data: ClipData; reload: () => P
   const [pick, setPick] = useState({ style: v.suggestions[0]?.style ?? '', seed: v.suggestions[0]?.seed ?? 0 })
   const [mode, setMode] = useState<LyricsMode>(v.lyrics_mode)
   const [videoStart, setVideoStart] = useState(v.video_start)
+  const [videoEnd, setVideoEnd] = useState(v.video_end)
   const [crop, setCrop] = useState<Crop | null>(v.crop)
+  const [places, setPlaces] = useState<Places>(() => { const { note: _, ...rest } = v.places ?? {}; return rest })
+  const [note, setNote] = useState(v.note) // drawn by the page like the username, so not part of `choice`
+  const [noteAt, setNoteAt] = useState<[number, number] | null>(v.places?.note ?? null)
+  const place = (name: keyof Places) => (to: [number, number] | null) =>
+    setPlaces(({ [name]: _, ...rest }) => (to ? { ...rest, [name]: to } : rest))
   const [moved, setMoved] = useState<[number, number] | null>(v.tag_x !== null && v.tag_y !== null ? [v.tag_x, v.tag_y] : null)
   const [tab, setTab] = useState<Tab>('lyrics')
   const [time, setTime] = useState(0)
@@ -45,9 +51,10 @@ function Editor({ v, data, reload }: { v: Video; data: ClipData; reload: () => P
   const { data: presets } = useLoad(() => get<StyleInfo[]>('/styles'), 0)
   const render = useAction(), preview = useAction(), roll = useAction()
 
-  const choice: Choice = useMemo(() => ({ ...range, ...pick, lyrics_mode: mode, video_start: videoStart, crop }), [range, pick, mode, videoStart, crop])
+  const choice: Choice = useMemo(() => ({ ...range, ...pick, lyrics_mode: mode, video_start: videoStart, video_end: videoEnd, crop, places }), [range, pick, mode, videoStart, videoEnd, crop, places])
   const key = JSON.stringify([choice, v.object_text, v.object_image, v.object_caption, v.real_code]) // without the username: the page draws that on top, so moving it keeps the preview
   const tag = moved ?? data.tag.default[mode]
+  const accent = presets?.find((p) => p.name === pick.style)?.palettes[0].accent
   const slow = useDebounced(range, 250)
   const { data: about } = useLoad(
     () => get<{ reason: string; clip_type: string }>(`/videos/${v.id}/describe?start=${slow.start}&end=${slow.end}`), slow)
@@ -139,21 +146,39 @@ function Editor({ v, data, reload }: { v: Video; data: ClipData; reload: () => P
           {v.own_song && !data.has_video && <label className="mt-4 block border-t border-line pt-4">
             <span className="mb-1 flex justify-between text-sm text-soft"><span>The picture starts at this point of the video</span><span className="num font-mono text-ink">{clockExact(videoStart)}</span></span>
             <input type="range" className="w-full" min={0} max={Math.max(0, Math.floor(data.video_duration - 1))} step={0.5} value={videoStart} onChange={(e) => setVideoStart(Number(e.target.value))} />
-            <span className="block text-sm text-soft">{data.video_duration < videoStart + length ? 'The video ends before the clip does, so it starts over from its beginning.' : 'Use “Preview 5 s” to check it.'}</span>
+            <span className="block text-sm text-soft">{data.video_duration < videoStart + length ? 'The video ends before the clip does, so it then plays backwards and forwards again.' : 'Use “Preview 5 s” to check it.'}</span>
           </label>}
+          {!v.own_song && !v.has_object && <div className="mt-4 space-y-2 border-t border-line pt-4">
+            {/* an end point means a chosen part of the picture; none means the picture follows its own sound */}
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={videoEnd > 0} onChange={(e) => {
+                const s = Math.min(range.start, Math.max(0, data.video_duration - 1))
+                setVideoStart(e.target.checked ? s : 0)
+                setVideoEnd(e.target.checked ? Math.round(Math.min(data.video_duration, s + length) * 10) / 10 : 0)
+              }} />
+              Show another part of the video than the one that goes with this sound</label>
+            {videoEnd > 0 && <>
+              {([['Picture from', videoStart, 0, Math.max(0, videoEnd - 0.5), setVideoStart], ['Picture to', videoEnd, Math.min(data.video_duration, videoStart + 0.5), data.video_duration, setVideoEnd]] as const).map(([name, value, lo, hi, set]) => (
+                <label key={name} className="flex items-center gap-3 text-sm text-soft"><span className="w-24">{name}</span>
+                  <input type="range" className="min-w-0 flex-1" min={lo} max={hi} step={0.1} value={value} onChange={(e) => set(Number(e.target.value))} />
+                  <span className="num w-16 text-right font-mono text-ink">{clockExact(value)}</span></label>
+              ))}
+              <span className="block text-sm text-soft">The sound stays the part chosen above, so lips will not match.{videoEnd - videoStart < length ? ' This part is shorter than the clip, so it plays backwards and forwards again.' : ''} Use “Preview 5 s” to check it.</span>
+            </>}
+          </div>}
         </Panel>
 
         {data.has_video && !v.has_object && (
           <Panel title="The part of the picture" note="Drag the frame over the part of the video you want, for example to leave out lyrics that are written in it. Use the slider below the video to look through the clip.">
             <CropFrame src={fileUrl(v.id, 'sync.mp4')} aspect={data.panel[mode]} crop={crop} usual={data.crop} length={length}
-              at={(t) => (v.own_song ? videoTime(t, videoStart, data.video_duration) : range.start + t)} onChange={setCrop} />
+              at={(t) => (v.own_song || videoEnd > 0 ? videoTime(t, videoStart, videoEnd || data.video_duration) : range.start + t)} onChange={setCrop} />
           </Panel>
         )}
 
         {(v.own_song || (mode === 'in_code' && data.words.lines.length > 0)) && (
           <Panel title={v.own_song ? '2. Match song, lyrics and video' : '2. Match song and lyrics'} note="Play it, and move what is early or late until it fits.">
             <SyncEditor video={v} data={data} range={range} withLyrics={mode === 'in_code'} locked={tabDirty} otherPlaying={playing}
-              videoStart={videoStart} onVideoStart={setVideoStart} onPlay={() => player.current?.pause()} onDirty={setSyncDirty} onSaved={reload} />
+              videoStart={videoStart} onVideoStart={setVideoStart} videoEnd={videoEnd} onVideoEnd={setVideoEnd} onPlay={() => player.current?.pause()} onDirty={setSyncDirty} onSaved={reload} />
           </Panel>
         )}
 
@@ -235,46 +260,74 @@ function Editor({ v, data, reload }: { v: Video; data: ClipData; reload: () => P
           {shown ? <video key={shown.file} src={fileUrl(v.id, shown.file)} className="size-full" controls autoPlay playsInline loop />
             : selected?.file ? <video key={selected.file} src={fileUrl(v.id, selected.file)} className="size-full" muted loop autoPlay={!still} playsInline />
               : <p className="grid size-full place-items-center p-6 text-center text-sm text-soft">A style preview appears here in a moment.</p>}
-          {tag && (shown || selected?.file) && <Tag info={data.tag} at={tag} color={presets?.find((p) => p.name === pick.style)?.palettes[0].accent} />}
+          {tag && (shown || selected?.file) && <Tag text={data.tag.text} size={data.tag.size} pad={data.tag.pad} line={data.tag.line} at={tag} color={accent} />}
+          {note.trim() && (shown || selected?.file) && <Tag text={note} size={data.note.size} pad={data.tag.pad} line={data.tag.line} at={noteAt ?? data.note.default} color={accent} bold />}
           {(drawing || outdated) && <p className="absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-page/85 py-2 text-sm">
             {drawing ? <><Spinner /> Drawing 5 seconds{job?.status === 'running' ? `, ${Math.round(job.progress * 100)} %` : ''}</> : 'Shows your earlier choice'}</p>}
         </div>
-        <fieldset className="mx-auto max-w-[300px] space-y-2 rounded-lg border border-line bg-panel px-4 py-3">
-          <legend className="sr-only">Position of your username</legend>
-          <div className="flex min-h-7 items-center justify-between gap-2"><span className="font-medium">Username position</span>
-            {moved && <Button small look="quiet" onClick={() => setMoved(null)}>Reset</Button>}</div>
-          {(['X', 'Y'] as const).map((axis, i) => (
-            <label key={axis} className="flex items-center gap-3 text-sm">
-              <span className="w-3 font-mono text-soft">{axis}</span>
-              <input type="range" className="min-w-0 flex-1" min={0} max={100} step={0.5} value={(tag?.[i] ?? 0) * 100}
-                aria-label={i ? 'Username, top to bottom' : 'Username, left to right'}
-                onChange={(e) => { const to = Number(e.target.value) / 100; setMoved(i ? [tag?.[0] ?? 0, to] : [to, tag?.[1] ?? 0]) }} />
-              <span className="num w-10 text-right font-mono">{Math.round((tag?.[i] ?? 0) * 100)}%</span>
-            </label>
-          ))}
-        </fieldset>
+        <label className="mx-auto block max-w-[300px] rounded-lg border border-line bg-panel px-4 py-3">
+          <span className="font-medium">Your text on the video</span>
+          <textarea className="field mt-1 min-h-16" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)}
+            placeholder="For example: made with code. Leave empty for none." />
+          <span className="block text-sm text-soft">Shown the whole time. A new line in the box is a new line on the video.</span>
+        </label>
+        {note.trim() && <Place title="Your text" at={noteAt ?? data.note.default} moved={Boolean(noteAt)} onMove={setNoteAt} />}
+        <Place title="Username" at={tag ?? [0, 0]} moved={Boolean(moved)} onMove={setMoved} />
+        {data.places.hud[mode] && <Place title="Song name, beat and letters" at={places.hud ?? data.places.hud[mode]!} moved={Boolean(places.hud)}
+          onMove={place('hud')} note="Use “Preview 5 s” to see it." />}
+        {mode === 'full_ascii' && <Place title="Lyrics" at={places.subtitles ?? data.places.subtitles} moved={Boolean(places.subtitles)}
+          onMove={place('subtitles')} note="Use “Preview 5 s” to see it. Left, middle or right lines up each line that way." />}
         {v.has_object && <ObjectPanel v={v} />}
         {preview.error && <Notice tone="bad">{preview.error}</Notice>}
         {job?.status === 'failed' && <Notice tone="bad">{job.error}</Notice>}
         {render.error && <Notice tone="bad">{render.error}</Notice>}
         <Button className="w-full" busy={preview.busy || drawing} disabled={!pick.style} onClick={showPreview}>Preview 5 s</Button>
         <Button look="main" className="w-full" busy={render.busy} disabled={!pick.style || unsaved}
-          onClick={() => render.run(async () => remember(await post<Video>(`/videos/${v.id}/approve`, { ...choice, tag_x: moved?.[0] ?? null, tag_y: moved?.[1] ?? null })))}>Render video</Button>
+          onClick={() => render.run(async () => remember(await post<Video>(`/videos/${v.id}/approve`, { ...choice, tag_x: moved?.[0] ?? null, tag_y: moved?.[1] ?? null, note, places: noteAt ? { ...places, note: noteAt } : places })))}>Render video</Button>
         <p className="text-center text-sm text-soft">{unsaved ? 'Save or undo your lyric or code changes first.' : `${length.toFixed(0)} s, ${selected?.label ?? ''}`}</p>
       </aside>
     </div>
   )
 }
 
-/** The username where the render will put it. `at` uses the same arithmetic as HandleTag in hud.py. */
-function Tag({ info, at: [x, y], color }: { info: ClipData['tag']; at: [number, number]; color?: string }) {
-  const cqw = (share: number) => `${share * 100}cqw`
+/** X and Y sliders for something on the picture, as shares of the free room (0..1). */
+function Place({ title, at, moved, onMove, note }: {
+  title: string; at: [number, number]; moved: boolean; onMove: (to: [number, number] | null) => void; note?: string
+}) {
   return (
-    <div aria-hidden className="pointer-events-none absolute" style={{ inset: cqw(info.pad) }}>
-      <span className="absolute font-mono whitespace-nowrap" style={{
+    <fieldset className="mx-auto max-w-[300px] space-y-2 rounded-lg border border-line bg-panel px-4 py-3">
+      <legend className="sr-only">Position of {title.toLowerCase()}</legend>
+      <div className="flex min-h-7 items-center justify-between gap-2"><span className="font-medium">{title} position</span>
+        {moved && <Button small look="quiet" onClick={() => onMove(null)}>Reset</Button>}</div>
+      {(['X', 'Y'] as const).map((axis, i) => (
+        <label key={axis} className="flex items-center gap-3 text-sm">
+          <span className="w-3 font-mono text-soft">{axis}</span>
+          <input type="range" className="min-w-0 flex-1" min={0} max={100} step={0.5} value={at[i] * 100}
+            aria-label={`${title}, ${i ? 'top to bottom' : 'left to right'}`}
+            onChange={(e) => { const to = Number(e.target.value) / 100; onMove(i ? [at[0], to] : [to, at[1]]) }} />
+          <span className="num w-10 text-right font-mono">{Math.round(at[i] * 100)}%</span>
+        </label>
+      ))}
+      {moved && note && <p className="text-sm text-soft">{note}</p>}
+    </fieldset>
+  )
+}
+
+/** The username or the user's own text where the render will put it. `at` and the shrinking of long lines use the
+ * same arithmetic as HandleTag in hud.py; sizes are shares of the video's width. */
+function Tag({ text, size, pad, line, at: [x, y], color, bold }: {
+  text: string; size: number; pad: number; line: number; at: [number, number]; color?: string; bold?: boolean
+}) {
+  const cqw = (share: number) => `${share * 100}cqw`
+  const lines = text.trim().split('\n').map((l) => l.trim())
+  const longest = Math.max(...lines.map((l) => l.length))
+  const fit = Math.min(size, (1 - 2 * pad) / (0.6 * Math.max(1, longest))) // JetBrains Mono letters are 0.6 em wide
+  return (
+    <div aria-hidden className="pointer-events-none absolute" style={{ inset: cqw(pad) }}>
+      <span className={cx('absolute text-center font-mono whitespace-pre', bold && 'font-bold')} style={{
         left: `${x * 100}%`, top: `${y * 100}%`, transform: `translate(${-x * 100}%, ${-y * 100}%)`, color: color ?? 'white',
-        fontSize: cqw(info.size), lineHeight: info.line, background: 'rgb(0 0 0 / .6)', boxShadow: `0 0 ${cqw(info.size)} ${cqw(info.size / 2)} rgb(0 0 0 / .6)`,
-      }}>{info.text}</span>
+        fontSize: cqw(fit), lineHeight: line, background: 'rgb(0 0 0 / .6)', boxShadow: `0 0 ${cqw(fit)} ${cqw(fit / 2)} rgb(0 0 0 / .6)`,
+      }}>{lines.join('\n')}</span>
     </div>
   )
 }

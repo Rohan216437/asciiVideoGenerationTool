@@ -172,7 +172,7 @@ class Runner:
         if cfg.clip.auto_approve_clip:
             pick = video.suggestions[0]
             approve(self.s, video, best.start, best.end, pick["style"], pick["seed"], video.lyrics_mode,
-                    video.video_start, video.tag, video.crop)
+                    video.video_start, video.tag, video.crop, video.video_end, video.places, video.note)
         else:
             video.status = "awaiting_clip"
             self.s.add(video)
@@ -190,7 +190,8 @@ class Runner:
             name = f"previews/style-{item['style']}-{item['seed']}.mp4"
             project.preview(start, end, styles.resolve(item["style"], item["seed"]), video.lyrics_mode,
                             project.path(name), cfg.styles.preview_seconds, cfg.styles.preview_scale,
-                            video_start=video.video_start, show_tag=False, crop=_crop(video.crop))
+                            video_start=video.video_start, show_tag=False, crop=_crop(video.crop),
+                            video_end=video.video_end, places=video.places)
             item["file"] = name
             ready.append(name)
             self.s.refresh(video)
@@ -210,7 +211,8 @@ class Runner:
         if not out.exists():
             project.preview(p["start"], p["end"], styles.resolve(p["style"], p["seed"]), p["lyrics_mode"], out, 5, 0.5,
                             lambda f, msg: self.progress("preview", f, msg), p.get("video_start", 0),
-                            show_tag=False, crop=_crop(p.get("crop")))
+                            show_tag=False, crop=_crop(p.get("crop")), video_end=p.get("video_end", 0),
+                            places=p.get("places"))
         self.job.result = {"file": name}
         _prune(project.path("previews"), keep=out)
 
@@ -228,7 +230,8 @@ class Runner:
             name = name.removesuffix(".mp4") + f"-{video.id}.mp4"
         out = videos_dir() / name
         info = project.render(video.clip_start, video.clip_end, style, video.lyrics_mode, out,
-                              video.video_start, video.tag, _crop(video.crop))
+                              video.video_start, video.tag, _crop(video.crop), video.video_end, video.places,
+                              video.note)
         if video.output and video.output != name:
             (videos_dir() / video.output).unlink(missing_ok=True)
         video.output, video.size = name, out.stat().st_size
@@ -260,7 +263,8 @@ def _prune(folder: Path, limit: int = 14, keep: Path | None = None) -> None:
 
 
 def approve(s: Session, video: Video, start: float, end: float, style: str, seed: int, mode: str,
-            video_start: float = 0, tag: tuple[float, float] | None = None, crop: Any = None) -> Job:
+            video_start: float = 0, tag: tuple[float, float] | None = None, crop: Any = None,
+            video_end: float = 0, places: dict[str, Any] | None = None, note: str = "") -> Job:
     """Lock in clip and style, and queue the render."""
     from .clip_pick import classify
 
@@ -270,9 +274,11 @@ def approve(s: Session, video: Video, start: float, end: float, style: str, seed
     video.clip_type, video.clip_reason = info.clip_type, info.reason
     resolved = styles.resolve(style, seed)
     video.style, video.style_seed, video.style_params = style, seed, resolved.model_dump()
-    video.lyrics_mode, video.video_start = mode, round(video_start, 3)
+    video.lyrics_mode, video.video_start, video.video_end = mode, round(video_start, 3), round(video_end, 3)
     video.tag_x, video.tag_y = tag or (None, None)
     video.crop = list(crop) if crop else None
+    video.places = {k: list(v) for k, v in places.items()} if places else None
+    video.note = note.strip()
     video.status, video.error, video.progress, video.stage, video.message = "rendering", "", 0, "", "Waiting to render"
     s.add(video)
     s.commit()

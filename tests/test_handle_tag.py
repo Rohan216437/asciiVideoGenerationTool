@@ -82,6 +82,11 @@ def test_position_is_rendered_and_previews_come_without_it(client, song):  # noq
     with session() as s:
         clip = project_for(s.get(Video, vid)).clip(start, start + 6, styles.resolve("mono-paper", 1), "full_ascii",
                                                    save_script=False)
+    assert (clip.video_start, clip.video_end) == (None, None)  # the video's own sound: the picture follows it
+    with session() as s:
+        part = project_for(s.get(Video, vid)).clip(start, start + 6, styles.resolve("mono-paper", 1), "full_ascii",
+                                                   1.0, False, video_end=3.0)
+    assert (part.video_start, part.video_end) == (1.0, 3.0)  # unless a part of the picture is chosen
     usual = compose.Composer(clip, get_config())
     clip.places = {"subtitles": info["places"]["subtitles"], "hud": info["places"]["hud"]["full_ascii"]}
     same = compose.Composer(clip, get_config())
