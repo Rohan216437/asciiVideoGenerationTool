@@ -157,6 +157,10 @@ def test_object_video_from_start_to_finish(client, song, tmp_path):  # noqa: F81
     assert not client.put(f"/api/videos/{vid}/code", json={"real": False}).json()["real_code"]
     first = client.post(f"/api/videos/{vid}/preview", json=choice).json()["job"]
     work()
+    assert client.put(f"/api/videos/{vid}/fly-in", json={"on": True}).json()["fly_in"]
+    assert "job" in client.post(f"/api/videos/{vid}/preview", json=choice).json()  # a new picture, not the old file
+    work()
+    assert not client.put(f"/api/videos/{vid}/fly-in", json={"on": False}).json()["fly_in"]
     r = client.put(f"/api/videos/{vid}/object", json={"text": "guitar : flying through space", "caption": "hello"})
     assert r.status_code == 200 and r.json()["object_scene"] == "flight"
     r = client.put(f"/api/videos/{vid}/object", json={"text": "guitar", "caption": "hello"})
