@@ -98,6 +98,10 @@ class RealCodeIn(BaseModel):
     real: bool
 
 
+class FlyInIn(BaseModel):
+    on: bool
+
+
 class ObjectIn(BaseModel):
     text: str = Field("", max_length=200)  # "spaceship : moving into space"
     caption: str = Field("", max_length=40)

@@ -52,7 +52,7 @@ function Editor({ v, data, reload }: { v: Video; data: ClipData; reload: () => P
   const render = useAction(), preview = useAction(), roll = useAction()
 
   const choice: Choice = useMemo(() => ({ ...range, ...pick, lyrics_mode: mode, video_start: videoStart, video_end: videoEnd, crop, places }), [range, pick, mode, videoStart, videoEnd, crop, places])
-  const key = JSON.stringify([choice, v.object_text, v.object_image, v.object_caption, v.real_code]) // without the username: the page draws that on top, so moving it keeps the preview
+  const key = JSON.stringify([choice, v.object_text, v.object_image, v.object_caption, v.real_code, v.fly_in]) // without the username: the page draws that on top, so moving it keeps the preview
   const tag = moved ?? data.tag.default[mode]
   const accent = presets?.find((p) => p.name === pick.style)?.palettes[0].accent
   const slow = useDebounced(range, 250)
@@ -214,7 +214,10 @@ function Editor({ v, data, reload }: { v: Video; data: ClipData; reload: () => P
                 <option value="code_only">Code without lyrics</option>
               </select>
             </label>}
-            {!v.word_art && mode !== 'full_ascii' && <RealCode v={v} locked={unsaved} />}
+            <Switch v={v} locked={unsaved} on={v.fly_in} path="fly-in" body={(on) => ({ on })} title="Letters fly in at the start"
+              note="Every character starts large and flies into its place, so watchers see the video is made of characters." />
+            {!v.word_art && mode !== 'full_ascii' && <Switch v={v} locked={unsaved} on={v.real_code} path="code" body={(real) => ({ real })}
+              title="Show the app's real code" note="The source of the functions that drew this video, with the lyrics as comments. Off: a script written for the song." />}
             {mode !== v.lyrics_mode && <p className="text-sm text-soft">The small style previews still show the earlier layout. “Preview 5 s” shows the new one.</p>}
             <p className="text-sm text-soft">Every roll varies colours and effects a little, so the same preset never looks identical.</p>
           </div>
@@ -380,16 +383,18 @@ function Replace({ v, words }: { v: Video; words: Words }) {
   )
 }
 
-/** The code panel: the script written for the song, or this app's own source of what drew the video. */
-function RealCode({ v, locked }: { v: Video; locked: boolean }) {
+/** A setting of the video that is saved at once and makes the style previews again. */
+function Switch({ v, locked, on, path, body, title, note }: {
+  v: Video; locked: boolean; on: boolean; path: string; body: (on: boolean) => object; title: string; note: string
+}) {
   const { run, busy, error } = useAction()
   return (
     <div>
       <label className="flex items-start gap-2">
-        <input type="checkbox" className="mt-1" checked={v.real_code} disabled={busy || locked}
-          onChange={(e) => run(async () => remember(await put<Video>(`/videos/${v.id}/code`, { real: e.target.checked })))} />
-        <span><span className="block">Show the app's real code</span>
-          <span className="block text-sm text-soft">The source of the functions that drew this video, with the lyrics as comments. Off: a script written for the song.</span></span>
+        <input type="checkbox" className="mt-1" checked={on} disabled={busy || locked}
+          onChange={(e) => run(async () => remember(await put<Video>(`/videos/${v.id}/${path}`, body(e.target.checked))))} />
+        <span><span className="block">{title}</span>
+          <span className="block text-sm text-soft">{note}</span></span>
       </label>
       {error && <div className="mt-2"><Notice tone="bad">{error}</Notice></div>}
     </div>

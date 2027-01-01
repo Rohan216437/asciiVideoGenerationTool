@@ -26,6 +26,7 @@ from .objects import Found
 from .render.ascii import AsciiRenderer, Cells
 from .render.codepanel import CodePanel
 from .render.endcard import EndCard
+from .render.flyin import FlyIn
 from .render.hud import SAFE_BOTTOM, SAFE_TOP, HandleTag, Hud, TabBar, Window
 from .render.scene import RAMPS, Scene
 from .render.wordart import WORD_COLUMNS, Caption, stream
@@ -60,6 +61,7 @@ class Clip:
     phrases: list[str] | None = None  # word art: the object is written with these, on the whole screen
     places: dict[str, Any] = field(default_factory=dict)  # moved "hud", "subtitles", "note": x, y of the free room
     note: str = ""  # the user's own text on the video; like the handle, not in previews (the page draws it)
+    fly_in: bool = False  # the picture starts as large characters that fly into place
 
     @property
     def length(self) -> float:
@@ -136,6 +138,7 @@ class Composer:
         if self.caption and (at := clip.places.get("subtitles")):
             c, pad = self.caption, self.L.px(HandleTag.PAD)
             c.x, c.pad, c.bottom = at[0], pad, pad + round(at[1] * max(0, self.L.H - 2 * pad - c.height)) + c.height
+        self.fly = FlyIn(self.ascii, clip.style.seed) if clip.fly_in else None
         self.endcard = EndCard(self.ascii, cfg.brand.handle, clip.length - end, end) if end else None
         self.scene = self._scene(end) if clip.object else None
         self.hud = Hud(cfg, self.L, clip.style, clip.title, clip.analysis.tempo,
@@ -198,7 +201,8 @@ class Composer:
         L = self.L
         out = np.empty((L.H, L.W, 3), np.uint8)
         out[: L.ascii_h] = self.hud.draw(
-            self.ascii.compose(cells), f, cells.letters(), self.scene.stats(f.t) if self.scene else "")
+            self.fly.compose(cells, f.t) if self.fly and self.fly.active(f.t) else self.ascii.compose(cells), f,
+            cells.letters(), self.scene.stats(f.t) if self.scene else "")
         if self.caption:
             self.caption.draw(out, f.t)
         if not self.full:

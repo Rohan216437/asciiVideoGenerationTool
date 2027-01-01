@@ -64,6 +64,7 @@ class Video(SQLModel, table=True):
     note: str = ""  # the user's own text on the video
     lyrics_mode: str = "in_code"
     real_code: bool = False  # the code panel shows this app's own source instead of the written-up script
+    fly_in: bool = False  # the picture starts as large characters that fly into place (`render/flyin.py`)
 
     output: str = ""  # file name inside data/videos; empty once deleted
     size: int = 0

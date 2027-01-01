@@ -66,7 +66,8 @@ Open <http://localhost:8000>. This starts the web server and the worker. To run 
    or code if needed. Drag the frame under "The part of the picture" to choose which part of the video is shown, for example to leave out
    lyrics that are written in it. The X and Y sliders under the preview put your username anywhere on the screen, and the same for the song
    name, beat and letters, and (full screen) the lyrics; press "Preview 5 s" to see those two. "Your text on the
-   video" adds your own caption, movable like the username. If song, lyrics
+   video" adds your own caption, movable like the username. "Letters fly in at the start" begins the video with
+   every character large, flying into its place, until the picture stands (2.5 s). If song, lyrics
    and video do not fit together, see [Matching song, lyrics and video](#matching-song-lyrics-and-video).
 3. **Render**, download, and upload it to YouTube and Instagram.
 4. **Paste both links.** After you confirm, the local mp4 is deleted and the page switches to the platform players.

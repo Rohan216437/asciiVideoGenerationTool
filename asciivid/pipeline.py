@@ -54,6 +54,7 @@ class Request:
     song_is_url: bool = False
     object: Wanted | None = None  # draw this instead of a video; `source` is then empty and the song is needed
     real_code: bool = False  # the code panel shows the app's own source of what drew the video
+    fly_in: bool = False  # the picture starts as large characters that fly into place
 
 
 class Project:
@@ -302,7 +303,7 @@ class Project:
             script="" if mode == "full_ascii" else self.script(start, end, style, mode, save_script, crop),
             title=self.title, lyrics_mode=mode,
             video_start=video_start % max(m["duration"], 0.1) if part else None, tag=tag,
-            video_end=(video_end or None) if part else None, places=places or {}, note=note,
+            video_end=(video_end or None) if part else None, places=places or {}, note=note, fly_in=self.req.fly_in,
             show_tag=show_tag, object=find(self.req.object) if self.req.object else None, crop=crop,
             phrases=wordart.phrases(want.word_art, want.word_art_text, [x.text for x in words.clipped(start, end)],
                                     self.title) if want and want.word_art else None,

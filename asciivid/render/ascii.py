@@ -77,7 +77,7 @@ class Atlas:
         w, h = grid.cell_w, grid.cell_h
         big = 4  # draw large, shrink once: crisp at tiny cell sizes
         size = max(4, round(w * big / 0.6))
-        masks = []
+        masks, bigs = [], []
         for ch, face_weight in [*((c, weight) for c in charset), *extra]:
             path = str(fonts.font_path("JetBrainsMono", face_weight))
             im = Image.new("L", (w * big, h * big), 0)
@@ -89,7 +89,9 @@ class Atlas:
             y = (h * big - (asc + desc)) / 2 + asc
             ImageDraw.Draw(im).text((w * big / 2, y), ch, font=f, fill=255, anchor="ms")
             masks.append(np.asarray(im.resize((w, h), Image.Resampling.BOX)))
+            bigs.append(np.asarray(im))
         self.masks = np.stack(masks).astype(np.uint8)
+        self.big = np.stack(bigs)  # the same at four times the size, for letters drawn large (fly-in)
         self.ink = self.masks[: len(charset)].reshape(len(charset), -1).mean(1) / 255
         # colour behind the glyph, so the picture reads even where characters are thin
         filled = self.masks.astype(np.float32) / 255

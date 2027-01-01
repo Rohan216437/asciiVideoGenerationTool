@@ -28,6 +28,7 @@ from ..render.hud import HandleTag, Hud
 from .schemas import (
     ClipChoice,
     DetailsIn,
+    FlyInIn,
     LinksIn,
     LyricsIn,
     ObjectIn,
@@ -346,6 +347,18 @@ def change_code(v: Vid, s: Db, body: RealCodeIn) -> dict[str, Any]:
     return video_out(v)
 
 
+@router.put("/{video_id}/fly-in")
+def change_fly_in(v: Vid, s: Db, body: FlyInIn) -> dict[str, Any]:
+    """Start the picture as large characters that fly into place, or not. The style previews are made again."""
+    _need(v, "awaiting_clip")
+    if body.on != v.fly_in:
+        v.fly_in = body.on
+        v.suggestions = [x | {"file": ""} for x in v.suggestions]
+        s.add(v)
+        enqueue(s, v, "styles")
+    return video_out(v)
+
+
 @router.post("/{video_id}/preview")
 def preview(v: Vid, s: Db, body: ClipChoice) -> dict[str, Any]:
     _need(v, "awaiting_clip")
@@ -356,6 +369,7 @@ def preview(v: Vid, s: Db, body: ClipChoice) -> dict[str, Any]:
     stamp += [v.object_text, v.object_image, v.object_caption, v.word_art, v.word_art_text] if v.has_object else []
     stamp += [v.object_scene] if v.object_scene else []
     stamp += ["real code"] if v.real_code else []
+    stamp += ["fly in"] if v.fly_in else []
     stamp += ["subtitles"] if body.lyrics_mode == "full_ascii" else []  # previews made before there were any
     # previews come without the handle: the page draws it on top, so moving it needs no new preview
     payload = body.model_dump(exclude={"tag_x", "tag_y"}) | {"stamp": stamp}

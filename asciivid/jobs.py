@@ -64,10 +64,10 @@ def project_for(video: Video, progress: Any = None) -> Project:
         req = Request("", False, video.title, video.artist, video.lyrics_text, video.source, video.is_url,
                       Wanted(video.object_text, image, video.object_caption, video.word_art, video.word_art_text,
                              video.object_scene),
-                      video.real_code)
+                      video.real_code, video.fly_in)
         return Project(work_dir(video.id), get_config(), req, progress)
     req = Request(video.source, video.is_url, video.title, video.artist, video.lyrics_text, video.song_source,
-                  video.song_is_url, real_code=video.real_code)
+                  video.song_is_url, real_code=video.real_code, fly_in=video.fly_in)
     return Project(work_dir(video.id), get_config(), req, progress)
 
 

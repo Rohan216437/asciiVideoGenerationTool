@@ -25,6 +25,7 @@ web form / CLI -> `Video` row -> `prepare` job -> user picks clip and style -> `
 |---|---|
 | look of the letters, colours | `render/ascii.py`, `styles.py`, `styles/*.yaml` |
 | beat effects | `render/effects.py` (subclass + `@register`, then list in a style) |
+| fly-in intro (large characters fly into place) | `render/flyin.py`, per video `Video.fly_in` -> `Request.fly_in` -> `Clip.fly_in` |
 | generated objects: what exists | `objects/*.yaml` (3D recipes), `objects/models/*.glb` (bundled models, CC BY: credit in caption), `objects.py` (lookup, aliases, image cut-out), `model3d.py` (.glb reader) |
 | generated objects: shapes, build animation, sky, camera | `render/scene.py` (`clouds` = shapes, `_join` = build timing, `_object` = drawing) |
 | text in the corner, handle, tab bar | `render/hud.py`; moved HUD block, subtitles, own text: `Video.places` (`hud`, `subtitles`, `note`), `Video.note` (drawn by `HandleTag`, not in previews) |
