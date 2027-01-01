@@ -11,7 +11,7 @@ export type WordArt = '' | 'lyrics' | 'love' | 'own'
 
 export interface Video {
   id: number; title: string; artist: string; status: Status; stage: string; progress: number; message: string
-  error: string; warnings: string[]; is_url: boolean; source_url: string; own_song: boolean; song_url: string; has_object: boolean; object_text: string; object_image: string; object_caption: string; word_art: WordArt; word_art_text: string; lyrics_source: string; duration: number
+  error: string; warnings: string[]; is_url: boolean; source_url: string; own_song: boolean; song_url: string; has_object: boolean; only_song: boolean; editor: boolean; no_ai: boolean; object_text: string; object_image: string; object_caption: string; word_art: WordArt; word_art_text: string; lyrics_source: string; duration: number
   style_request: string; style: string; style_seed: number; suggestions: Suggestion[]
   clip_start: number | null; clip_end: number | null; clip_type: string; clip_reason: string; lyrics_mode: LyricsMode; real_code: boolean; fly_in: boolean; video_start: number; video_end: number; tag_x: number | null; tag_y: number | null; crop: Crop | null; places: Places | null; note: string
   output: string; size: number; created_at: string; rendered_at: string | null; published_at: string | null

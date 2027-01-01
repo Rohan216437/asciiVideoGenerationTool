@@ -86,7 +86,7 @@ const steps: Record<string, [string, string][]> = {
 function Working({ v }: { v: Video }) {
   const { run, busy, error } = useAction()
   const all = v.status === 'rendering' || steps.render.some(([k]) => k === v.stage) ? steps.render : steps.prepare
-  const list = all.filter(([k]) => (v.has_object ? k !== 'ingest' && k !== 'proxy' : (k !== 'song' && k !== 'proxy') || v.own_song) && (k !== 'codegen' || v.lyrics_mode !== 'full_ascii'))
+  const list = all.filter(([k]) => (v.only_song ? k !== 'ingest' && k !== 'proxy' : (k !== 'song' && k !== 'proxy') || v.own_song) && (k !== 'codegen' || v.lyrics_mode !== 'full_ascii'))
   const at = list.findIndex(([k]) => k === v.stage)
   return (
     <Panel className="max-w-2xl" title={v.status === 'rendering' ? 'Rendering' : 'Preparing the song'}
@@ -96,7 +96,7 @@ function Working({ v }: { v: Video }) {
         {list.map(([key, name], i) => (
           <li key={key} aria-current={i === at ? 'step' : undefined} className={i === at ? 'bar px-5 py-3' : 'px-5 py-2'}>
             <div className={i === at ? 'flex justify-between gap-4' : i < at ? 'text-soft' : 'text-faint'}>
-              <span><span aria-hidden className="inline-block w-6 text-good">{i < at ? '✓' : ''}</span>{name}</span>
+              <span><span aria-hidden className="inline-block w-6 text-good">{i < at ? '✓' : ''}</span>{v.no_ai && key === 'separate' ? 'Filter voice and drums' : name}</span>
               {i === at && <span className="num">{Math.round(v.progress * 100)} %</span>}
               {i < at && <span className="sr-only">, done</span>}
             </div>
@@ -136,7 +136,7 @@ export function UploadInstead({ v, label, song }: { v: Video; label: string; son
     <div>
       <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-line bg-raised px-4 py-2 focus-within:outline-2 hover:border-faint">
         {busy ? `Copying, ${Math.round(sent * 100)} %` : label}
-        <input type="file" accept={song || v.has_object ? 'audio/*,video/*,.mkv,.flac,.opus' : 'video/*,.mkv'} className="sr-only" disabled={busy} onChange={(e) => {
+        <input type="file" accept={song || v.only_song ? 'audio/*,video/*,.mkv,.flac,.opus' : 'video/*,.mkv'} className="sr-only" disabled={busy} onChange={(e) => {
           const f = e.target.files?.[0]
           e.target.value = ''
           if (!f) return

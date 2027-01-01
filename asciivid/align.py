@@ -6,6 +6,7 @@ import bisect
 import importlib.util
 import logging
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -132,6 +133,67 @@ def spread(lyrics: Lyrics, vocals: list[float], hop: float, duration: float) -> 
     for (n, w), a, b in zip(tokens, starts, ends, strict=True):
         lines[n].words.append(Word(w, float(a), float(min(b, a + 0.8)), 0.1, True))
     return SongWords(lines, lyrics.source, "spread")
+
+
+# -- lyrics timed for another version -------------------------------------------------------------
+
+LEAD = 0.2  # how much better than every other speed the best one must fit before it is trusted
+
+
+def find_speed(lyrics: Lyrics, vocals: list[float], hop: float, duration: float) -> tuple[float, float] | None:
+    """(scale, shift) that brings .lrc times of a slower or faster version onto this song, or None if they fit as they
+    are, or if nothing fits clearly. Tries speeds and shifts, and scores how well the lines cover the singing: loud
+    during a line, quieter just before it, rising where it starts."""
+    if not lyrics.times or len(lyrics.lines) < 8 or not len(vocals):
+        return None
+    step = 0.05
+    n = int(duration / step) + 1
+    clock = np.arange(n) * step
+    level = np.interp(clock, np.arange(len(vocals)) * hop, vocals)
+    k = int(12 / step)  # louder than the 12 seconds around it
+    around = np.convolve(np.pad(level, (k // 2, k - k // 2 - 1), mode="edge"), np.ones(k) / k, "valid")[:n]
+    level = _normal(level - around)
+    total = np.concatenate([[0], np.cumsum(level)]) * step
+    rise = _normal(np.maximum(0, np.interp(clock + 0.15, clock, level) - np.interp(clock - 0.15, clock, level)))
+    x = np.array(lyrics.times)
+    sung = np.array([sum(len(norm_word(t)) + 2.0 for t in line.split()) for line in lyrics.lines]) * PACE
+    sung = np.maximum(0.2, np.minimum(sung, np.append(np.diff(x), sung[-1]) * 0.98))
+    shifts = np.arange(-12, 12.01, step)
+
+    def index(t: np.ndarray) -> np.ndarray:
+        return np.clip((t / step).astype(int), 0, n - 1)
+
+    def best(scale: float) -> tuple[float, float, float]:
+        start = scale * x[:, None] + shifts
+        long = sung[:, None] * scale
+        a, b, before = index(start), index(start + long), index(start - 0.5)
+        score = 0.6 * (total[b] - total[a]) / long - 0.25 * (total[a] - total[before]) / 0.5 + 0.5 * rise[a]
+        score = np.where((start >= 0) & (start + long < duration), score, -1).mean(0)
+        i = int(score.argmax())
+        return float(score[i]), scale, float(shifts[i])
+
+    found = [best(float(s)) for s in np.arange(0.70, 1.4201, 0.0025)]
+    top = max(found)
+    if top[0] - max(f[0] for f in found if abs(f[1] - top[1]) > 0.02) < LEAD:
+        return None
+    _, scale, shift = max(best(float(s)) for s in np.arange(top[1] - 0.0025, top[1] + 0.0026, 0.0005))
+    return None if abs(scale - 1) < 0.01 and abs(shift) < 1.5 else (scale, shift)
+
+
+def _normal(x: np.ndarray) -> np.ndarray:
+    return (x - x.mean()) / (x.std() + 1e-9)
+
+
+def to_this_version(lyrics: Lyrics, vocals: list[float], hop: float, duration: float) -> tuple[Lyrics, str]:
+    """The lyrics with their times moved onto this version of the song, and a note for the user if they were."""
+    if not (found := find_speed(lyrics, vocals, hop, duration)):
+        return lyrics, ""
+    scale, shift = found
+    times = [min(duration, max(0.0, t * scale + shift)) for t in lyrics.times or []]
+    log.info("line times scaled by %.4f and moved by %.2f s", scale, shift)
+    note = f"This song runs {abs(1 / scale - 1):.1%} {'faster' if scale < 1 else 'slower'} than the timed lyrics" \
+        if abs(scale - 1) >= 0.01 else f"The timed lyrics were {abs(shift):.1f} s {'early' if shift > 0 else 'late'}"
+    return replace(lyrics, times=times), f"{note}, so their times were adjusted to it."
 
 
 # -- forced alignment -------------------------------------------------------------------------
@@ -267,6 +329,9 @@ def align(
     warnings: list[str] = []
     if not lyrics.lines:
         return SongWords(), ["No lyrics were found. Paste them on the clip step, or continue without lyrics."]
+    if not lyrics.words:
+        lyrics, note = to_this_version(lyrics, vocal_level, hop, duration)
+        warnings += [note] if note else []
     if lyrics.words:
         song = lyrics.words
     else:

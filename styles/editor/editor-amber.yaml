@@ -1,0 +1,9 @@
+label: Amber night
+description: Warm light, like a lamp next to the screen
+charset: " .:+=#@"
+color_mode: mono
+background: "#0d0e10"
+palettes:
+  - {colors: ["#0d0e10", "#f5b041"], accent: "#f5b041"}
+shift: {mode: none}
+code_theme: {builtin: "#ec7f7f", function: "#7fb6f5", string: "#b9d97c", operator: "#f2c46d", keyword: "#d49af0", comment: "#5c6478", name: "#c9ced6"}

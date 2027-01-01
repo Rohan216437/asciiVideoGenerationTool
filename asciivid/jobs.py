@@ -59,12 +59,12 @@ def claim(s: Session) -> Job | None:
 
 def project_for(video: Video, progress: Any = None) -> Project:
     assert video.id
-    if video.has_object:  # what was given as the video is only the song
+    if video.only_song:  # what was given as the video is only the song
         image = work_dir(video.id) / video.object_image if video.object_image else None
         req = Request("", False, video.title, video.artist, video.lyrics_text, video.source, video.is_url,
                       Wanted(video.object_text, image, video.object_caption, video.word_art, video.word_art_text,
-                             video.object_scene),
-                      video.real_code, video.fly_in)
+                             video.object_scene) if video.has_object else None,
+                      video.real_code, video.fly_in, video.editor, video.no_ai)
         return Project(work_dir(video.id), get_config(), req, progress)
     req = Request(video.source, video.is_url, video.title, video.artist, video.lyrics_text, video.song_source,
                   video.song_is_url, real_code=video.real_code, fly_in=video.fly_in)
@@ -81,19 +81,19 @@ def suggest(s: Session, video: Video, exclude: list[str] | None = None) -> list[
     from .insights.stats import average_views_by_style
 
     cfg = get_config().styles
-    first = video.style_request if video.style_request in styles.presets() and not exclude else None
+    first = video.style_request if video.style_request in styles.known() and not exclude else None
     views = average_views_by_style(s) if cfg.learn_from_views else None
     if video.word_art:  # the words bring their own colours, so there is one look to preview
         return [{"style": OBJECT_STYLE, "seed": random.randrange(1 << 30),
                  "label": styles.presets()[OBJECT_STYLE].label, "file": ""}]
     if video.has_object and not exclude:
         first = first or OBJECT_STYLE
-    elif not video.has_object:
+    elif not video.only_song:
         exclude = [*(exclude or []), OBJECT_STYLE]
     names = [first] if first else []
     names += styles.choose(cfg, recent_styles(s, video.id), views, count=3 - len(names),
-                           exclude=[*names, *(exclude or [])])
-    return [{"style": n, "seed": random.randrange(1 << 30), "label": styles.presets()[n].label, "file": ""}
+                           exclude=[*names, *(exclude or [])], editor=video.editor)
+    return [{"style": n, "seed": random.randrange(1 << 30), "label": styles.known()[n].label, "file": ""}
             for n in names]
 
 
@@ -159,8 +159,8 @@ class Runner:
         best = candidates[0]
         video.suggestions = suggest(self.s, video)
         if video.style and video.clip_start is not None:  # opened again: start from what was chosen last time
-            last = {"style": video.style, "seed": video.style_seed, "label": styles.presets()[video.style].label,
-                    "file": ""} if video.style in styles.presets() else None
+            last = {"style": video.style, "seed": video.style_seed, "label": styles.known()[video.style].label,
+                    "file": ""} if video.style in styles.known() else None
             if last:
                 video.suggestions = [last, *[x for x in video.suggestions if x["style"] != video.style]][:3]
         else:

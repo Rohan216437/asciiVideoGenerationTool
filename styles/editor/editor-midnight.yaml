@@ -1,0 +1,9 @@
+label: Midnight blue
+description: A cool dark editor with a blue glow
+charset: " .:+=#@"
+color_mode: mono
+background: "#0c0f1c"
+palettes:
+  - {colors: ["#0c0f1c", "#7aa2ff"], accent: "#7aa2ff"}
+shift: {mode: none}
+code_theme: {builtin: "#f07a8c", function: "#86a8ff", string: "#b5dd7a", operator: "#f0c070", keyword: "#c49bf5", comment: "#5c6478", name: "#c9ced6"}

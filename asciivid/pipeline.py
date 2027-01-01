@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import shutil
 import time
 from collections.abc import Callable
@@ -37,6 +38,8 @@ STAGES: dict[str, tuple[str, float]] = {
     "analyze": ("Finding beats and sections", 0.08),
     "clip_pick": ("Choosing the best part", 0.02),
 }
+# lyrics with times are usually made for the original
+OTHER_SPEED = re.compile(r"\b(sped|speed|slowed|nightcore|daycore)\b", re.I)
 HEAVY = ("source.*", "download.*", "constant.mp4", "song-*", "audio.wav", "audio.m4a", "vocals.wav", "drums.wav",
          "upload.*", "*.part.*", "sync.mp4", "previews")
 
@@ -55,6 +58,12 @@ class Request:
     object: Wanted | None = None  # draw this instead of a video; `source` is then empty and the song is needed
     real_code: bool = False  # the code panel shows the app's own source of what drew the video
     fly_in: bool = False  # the picture starts as large characters that fly into place
+    editor: bool = False  # the lyrics typed in a 3D code editor (`render/editor3d.py`); needs only a song
+    no_ai: bool = False  # no speech or separation models: lyrics from the text or LRCLIB, words timed by rules
+
+    @property
+    def no_video(self) -> bool:
+        return self.editor or self.object is not None
 
 
 class Project:
@@ -86,9 +95,9 @@ class Project:
         return [self.path(n) for n in names]
 
     def is_done(self, stage: str) -> bool:
-        if stage == "proxy" and self.req.object:
+        if stage == "proxy" and self.req.no_video:
             return True
-        if stage == "ingest" and not self.req.object and not self.source_file():
+        if stage == "ingest" and not self.req.no_video and not self.source_file():
             return False
         if stage == "song" and not self.req.song:
             return True
@@ -164,8 +173,9 @@ class Project:
                 write_json(self.path("stages.json"), {stage: {"seconds": 0, "warnings": []}} | self.stages)
 
     def _ingest(self, step: Callable[..., None]) -> None:
-        if self.req.object:
-            find(self.req.object)  # fails here rather than after minutes of analysis
+        if self.req.no_video:
+            if self.req.object:
+                find(self.req.object)  # fails here rather than after minutes of analysis
             c = self.cfg.layout
             write_json(self.path("media.json"), {"width": c.width, "height": c.ascii_height, "fps": "30",
                                                  "duration": 0, "title": "", "artist": ""})
@@ -196,12 +206,16 @@ class Project:
         audio.browser_files(self.path("audio.wav"), self.path("audio.m4a"), self.path("peaks.json"))
 
     def _separate(self, step: Callable[..., None]) -> list[str]:
-        return separate.separate(self.path("audio.wav"), self.path("vocals.wav"), self.path("drums.wav"),
-                                 self.cfg.separate, step)
+        cfg = self.cfg.separate
+        if self.req.no_ai:
+            cfg = cfg.model_copy(update={"enabled": False})
+        warnings = separate.separate(self.path("audio.wav"), self.path("vocals.wav"), self.path("drums.wav"), cfg, step)
+        return [] if self.req.no_ai else warnings  # chosen, so nothing to warn about
 
     def _lyrics(self, step: Callable[..., None]) -> None:
         found = lyrics.find(self.req.lyrics, self.artist, "" if self.title == "untitled" else self.title,
-                            self.song()["duration"], lambda: self.path("vocals.wav"), self.cfg.lyrics, step)
+                            self.song()["duration"], lambda: self.path("vocals.wav"), self.cfg.lyrics, step,
+                            listen=not self.req.no_ai)
         write_json(self.path("lyrics.json"), {
             "lines": found.lines, "times": found.times, "source": found.source,
             "words": found.words.to_dict() if found.words else None,
@@ -213,8 +227,19 @@ class Project:
                               SongWords.from_dict(d["words"]) if d["words"] else None)
         vocals = self.path("vocals.wav")
         level, hop = audio.loudness(vocals)
-        song, warnings = align.align(known, vocals, level, hop, self.song()["duration"], self.cfg.align,
+        cfg = self.cfg.align
+        if self.req.no_ai:
+            cfg = cfg.model_copy(update={"enabled": False})
+        song, warnings = align.align(known, vocals, level, hop, self.song()["duration"], cfg,
                                      self.cfg.lyrics.language, step)
+        if self.req.no_ai and known.lines and not known.times:
+            warnings = ["These lyrics have no times, so the words are only spread over the singing. Paste a timed .lrc "
+                        "under “Replace lyrics”, or move the lines by hand under “Match song and lyrics”."]
+        elif self.req.no_ai and OTHER_SPEED.search(self.title) and not any("adjusted" in w for w in warnings):
+            warnings = ["The title says this song was sped up or slowed down. If the lyrics drift away from the "
+                        "singing, press “Listen to the singing” or change their speed under “Match song and lyrics”."]
+        elif self.req.no_ai:
+            warnings = [w for w in warnings if not w.startswith("Low confidence")]  # estimated on purpose
         write_json(self.path("words.json"), song.to_dict())
         return warnings
 
@@ -288,10 +313,10 @@ class Project:
         `video_end` picks a part of it. `tag` is where the handle sits."""
         m = self.media()
         want = self.req.object
-        if want and want.word_art:
+        if self.req.editor or want and want.word_art:
             mode = "full_ascii"  # the words fill the screen
-        source = None if self.req.object else self.source_file()
-        if not source and not self.req.object:
+        source = None if self.req.no_video else self.source_file()
+        if not source and not self.req.no_video:
             raise MediaError("The source video is no longer on disk.")
         words, an = self.words(), self.analysis()
         part = bool(self.req.song or video_end)  # the picture is not the sound's own moment
@@ -304,7 +329,8 @@ class Project:
             title=self.title, lyrics_mode=mode,
             video_start=video_start % max(m["duration"], 0.1) if part else None, tag=tag,
             video_end=(video_end or None) if part else None, places=places or {}, note=note, fly_in=self.req.fly_in,
-            show_tag=show_tag, object=find(self.req.object) if self.req.object else None, crop=crop,
+            show_tag=show_tag, editor=self.req.editor, crop=crop,
+            object=find(self.req.object) if self.req.object else None,
             phrases=wordart.phrases(want.word_art, want.word_art_text, [x.text for x in words.clipped(start, end)],
                                     self.title) if want and want.word_art else None,
         )
@@ -330,7 +356,7 @@ class Project:
         comp = compose.render(clip, self.cfg, out,
                               progress=lambda p, msg: self._report("render", 0.1 + 0.86 * p, f"Rendering {msg}"))
         self._report("finalize", 0.97, "Saving the cover")
-        compose.save_cover(out, compose.cover_time(comp), self.path("cover.jpg"))
+        compose.save_cover(out, comp.cover_time(), self.path("cover.jpg"))
         return {"frames": comp.total, "fps": comp.fps, "missing_lyrics": comp.missing}
 
     def cleanup(self) -> None:

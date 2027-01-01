@@ -48,7 +48,7 @@ function Editor({ v, data, reload }: { v: Video; data: ClipData; reload: () => P
   const unsaved = tabDirty || syncDirty
   const player = useRef<Player>(null)
   const { jobs } = useLive()
-  const { data: presets } = useLoad(() => get<StyleInfo[]>('/styles'), 0)
+  const { data: presets } = useLoad(() => get<StyleInfo[]>(`/styles?editor=${v.editor}`), 0)
   const render = useAction(), preview = useAction(), roll = useAction()
 
   const choice: Choice = useMemo(() => ({ ...range, ...pick, lyrics_mode: mode, video_start: videoStart, video_end: videoEnd, crop, places }), [range, pick, mode, videoStart, videoEnd, crop, places])
@@ -148,7 +148,7 @@ function Editor({ v, data, reload }: { v: Video; data: ClipData; reload: () => P
             <input type="range" className="w-full" min={0} max={Math.max(0, Math.floor(data.video_duration - 1))} step={0.5} value={videoStart} onChange={(e) => setVideoStart(Number(e.target.value))} />
             <span className="block text-sm text-soft">{data.video_duration < videoStart + length ? 'The video ends before the clip does, so it then plays backwards and forwards again.' : 'Use “Preview 5 s” to check it.'}</span>
           </label>}
-          {!v.own_song && !v.has_object && <div className="mt-4 space-y-2 border-t border-line pt-4">
+          {!v.own_song && !v.only_song && <div className="mt-4 space-y-2 border-t border-line pt-4">
             {/* an end point means a chosen part of the picture; none means the picture follows its own sound */}
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={videoEnd > 0} onChange={(e) => {
@@ -168,16 +168,16 @@ function Editor({ v, data, reload }: { v: Video; data: ClipData; reload: () => P
           </div>}
         </Panel>
 
-        {data.has_video && !v.has_object && (
+        {data.has_video && !v.only_song && (
           <Panel title="The part of the picture" note="Drag the frame over the part of the video you want, for example to leave out lyrics that are written in it. Use the slider below the video to look through the clip.">
             <CropFrame src={fileUrl(v.id, 'sync.mp4')} aspect={data.panel[mode]} crop={crop} usual={data.crop} length={length}
               at={(t) => (v.own_song || videoEnd > 0 ? videoTime(t, videoStart, videoEnd || data.video_duration) : range.start + t)} onChange={setCrop} />
           </Panel>
         )}
 
-        {(v.own_song || (mode === 'in_code' && data.words.lines.length > 0)) && (
+        {(v.own_song || ((mode === 'in_code' || v.editor) && data.words.lines.length > 0)) && (
           <Panel title={v.own_song ? '2. Match song, lyrics and video' : '2. Match song and lyrics'} note="Play it, and move what is early or late until it fits.">
-            <SyncEditor video={v} data={data} range={range} withLyrics={mode === 'in_code'} locked={tabDirty} otherPlaying={playing}
+            <SyncEditor video={v} data={data} range={range} withLyrics={mode === 'in_code' || v.editor} locked={tabDirty} otherPlaying={playing}
               videoStart={videoStart} onVideoStart={setVideoStart} videoEnd={videoEnd} onVideoEnd={setVideoEnd} onPlay={() => player.current?.pause()} onDirty={setSyncDirty} onSaved={reload} />
           </Panel>
         )}
@@ -206,7 +206,8 @@ function Editor({ v, data, reload }: { v: Video; data: ClipData; reload: () => P
           </div>
           <div className="min-w-0 space-y-3">
             {selected && <div><p className="font-medium">{selected.label}</p><p className="text-sm text-soft">{presets?.find((p) => p.name === pick.style)?.description}</p></div>}
-            {v.word_art ? <p className="text-sm text-soft">Word art always fills the screen, with the line being sung below the object.</p> : <label className="block">
+            {v.word_art ? <p className="text-sm text-soft">Word art always fills the screen, with the line being sung below the object.</p>
+              : v.editor ? <p className="text-sm text-soft">The code is written from the lyrics by fixed rules. Each roll arranges it differently and marks the sung word with a filled or an outlined box.</p> : <label className="block">
               <span className="mb-1 block text-sm text-soft">Layout</span>
               <select className="field" value={mode} disabled={unsaved} onChange={(e) => { setMode(e.target.value as LyricsMode); if (tab === 'code') setTab('lyrics') }}>
                 <option value="in_code">Lyrics as code</option>
@@ -214,8 +215,8 @@ function Editor({ v, data, reload }: { v: Video; data: ClipData; reload: () => P
                 <option value="code_only">Code without lyrics</option>
               </select>
             </label>}
-            <Switch v={v} locked={unsaved} on={v.fly_in} path="fly-in" body={(on) => ({ on })} title="Letters fly in at the start"
-              note="Every character starts large and flies into its place, so watchers see the video is made of characters." />
+            {!v.editor && <Switch v={v} locked={unsaved} on={v.fly_in} path="fly-in" body={(on) => ({ on })} title="Letters fly in at the start"
+              note="Every character starts large and flies into its place, so watchers see the video is made of characters." />}
             {!v.word_art && mode !== 'full_ascii' && <Switch v={v} locked={unsaved} on={v.real_code} path="code" body={(real) => ({ real })}
               title="Show the app's real code" note="The source of the functions that drew this video, with the lyrics as comments. Off: a script written for the song." />}
             {mode !== v.lyrics_mode && <p className="text-sm text-soft">The small style previews still show the earlier layout. “Preview 5 s” shows the new one.</p>}
@@ -248,7 +249,7 @@ function Editor({ v, data, reload }: { v: Video; data: ClipData; reload: () => P
                   )
                 })}
               </ol>
-            ) : <p className="text-soft">{data.words.lines.length ? 'Nobody sings in this part.' : 'No lyrics were found for this song. Paste them under “Replace lyrics”, or render it with code only.'}</p>)}
+            ) : <p className="text-soft">{data.words.lines.length ? 'Nobody sings in this part.' : 'No lyrics were found for this song. Paste them under “Replace lyrics”, or render it ' + (v.editor ? 'with an empty editor.' : 'with code only.')}</p>)}
             {syncDirty && (tab === 'words' || tab === 'replace') && <Notice tone="warn">Save or undo the lyric timing in “Match song” above first.</Notice>}
             {tab === 'words' && !syncDirty && <WordsEditor video={v} words={data.words} from={range.start} to={textEnd} onDirty={setUnsaved}
               play={(a, b) => player.current?.play(a, b)} onSaved={async () => { setUnsaved(false); await reload() }} />}
@@ -276,9 +277,9 @@ function Editor({ v, data, reload }: { v: Video; data: ClipData; reload: () => P
         </label>
         {note.trim() && <Place title="Your text" at={noteAt ?? data.note.default} moved={Boolean(noteAt)} onMove={setNoteAt} />}
         <Place title="Username" at={tag ?? [0, 0]} moved={Boolean(moved)} onMove={setMoved} />
-        {data.places.hud[mode] && <Place title="Song name, beat and letters" at={places.hud ?? data.places.hud[mode]!} moved={Boolean(places.hud)}
+        {!v.editor && data.places.hud[mode] && <Place title="Song name, beat and letters" at={places.hud ?? data.places.hud[mode]!} moved={Boolean(places.hud)}
           onMove={place('hud')} note="Use “Preview 5 s” to see it." />}
-        {mode === 'full_ascii' && <Place title="Lyrics" at={places.subtitles ?? data.places.subtitles} moved={Boolean(places.subtitles)}
+        {mode === 'full_ascii' && !v.editor && <Place title="Lyrics" at={places.subtitles ?? data.places.subtitles} moved={Boolean(places.subtitles)}
           onMove={place('subtitles')} note="Use “Preview 5 s” to see it. Left, middle or right lines up each line that way." />}
         {v.has_object && <ObjectPanel v={v} />}
         {preview.error && <Notice tone="bad">{preview.error}</Notice>}

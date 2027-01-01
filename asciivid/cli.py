@@ -50,6 +50,11 @@ def cmd_render(a: argparse.Namespace) -> None:
         if a.song:
             raise StudioError("With --object there is only one song: give it as the source.")
         folder += "-as-" + dashed(a.object or Path(a.object_image).stem)
+    if a.editor:
+        if a.song or wants_object:
+            raise StudioError("With --editor there is only a song: give it as the source.")
+        folder += "-editor" + ("" if a.listen else "-no-ai")
+    only_song = wants_object or a.editor
     work = Path(a.work) if a.work else cfg.data / "cli" / folder
     source = a.source
     if not is_url:  # work on a copy: ingest moves its input
@@ -57,8 +62,8 @@ def cmd_render(a: argparse.Namespace) -> None:
         if not original.is_file():
             raise StudioError(f"No such file: {original}")
         work.mkdir(parents=True, exist_ok=True)
-        copy = work / f"{'song-upload' if wants_object else 'upload'}{original.suffix}"
-        if not (work / "song.mka").exists() if wants_object else not any(work.glob("source.*")):
+        copy = work / f"{'song-upload' if only_song else 'upload'}{original.suffix}"
+        if not (work / "song.mka").exists() if only_song else not any(work.glob("source.*")):
             shutil.copyfile(original, copy)
         source = str(copy)
     song, song_is_url = a.song or "", (a.song or "").startswith(("http://", "https://"))
@@ -84,6 +89,11 @@ def cmd_render(a: argparse.Namespace) -> None:
         request = Request("", False, title, artist, text, source, is_url,
                           Wanted(a.object or "", image, a.caption or "", scene=pick_scene(split(a.object or "")[1])),
                           a.real_code)
+    if a.editor:
+        if not title and not is_url:
+            found, title = split_title(Path(a.source).stem.replace("_", " "))
+            artist = artist or found
+        request = Request("", False, title, artist, text, source, is_url, editor=True, no_ai=not a.listen)
     project = Project(work, cfg, request, _progress)
     candidates = project.prepare()
     print()
@@ -98,6 +108,8 @@ def cmd_render(a: argparse.Namespace) -> None:
         best = candidates[min(a.pick, len(candidates)) - 1]
         start, end = best.start, best.end
     auto = OBJECT_STYLE if wants_object else styles.choose(cfg.styles, [], exclude=[OBJECT_STYLE])[0]
+    if a.editor:
+        auto = styles.choose(cfg.styles, [], editor=True)[0]
     name = a.style if a.style != "auto" else auto
     seed = a.seed if a.seed is not None else random.randrange(1 << 30)
     style = styles.resolve(name, seed)
@@ -136,7 +148,7 @@ def cmd_demo(a: argparse.Namespace) -> None:
 
 
 def cmd_styles(_: argparse.Namespace) -> None:
-    for s in styles.presets().values():
+    for s in styles.known().values():
         print(f"  {s.name:<18} {s.description}")
 
 
@@ -218,6 +230,9 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("source", help="video file or URL")
     r.add_argument("--song", help="audio file, video file or URL to use instead of the video's own sound")
     r.add_argument("--object", help="draw this instead of the video, for example \"christmas tree\"")
+    r.add_argument("--editor", action="store_true", help="no picture: the lyrics typed as code in a 3D editor; "
+                   "the source is only a song. Uses no AI")
+    r.add_argument("--listen", action="store_true", help="with --editor: time the words with the local speech model")
     r.add_argument("--object-image", help="image or .glb 3D model of the thing to draw instead of the video")
     r.add_argument("--caption", help="with --object: the line below it")
     r.add_argument("--real-code", action="store_true", help="show this app's own source in the code panel")

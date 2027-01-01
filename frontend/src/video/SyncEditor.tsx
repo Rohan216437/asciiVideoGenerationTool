@@ -2,8 +2,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { fileUrl, put, type ClipData, type Line, type Video } from '../api'
 import { clockExact } from '../format'
+import { remember } from '../live'
 import { Button, cx, Notice, useAction } from '../ui'
-import { backwards, jumps, matchBeats, moveLine, moveWord, nextSpot, shiftAll, tapWord, videoTime, type Spot } from './sync'
+import { backwards, jumps, matchBeats, moveLine, moveWord, nextSpot, shiftAll, stretchAll, tapWord, videoTime, type Spot } from './sync'
 import type { Range } from './Waveform'
 
 interface Props {
@@ -28,7 +29,7 @@ export default function SyncEditor({
   const [broken, setBroken] = useState(false)
   const audio = useRef<HTMLAudioElement>(null)
   const picture = useRef<HTMLVideoElement>(null)
-  const save = useAction()
+  const save = useAction(), listen = useAction()
 
   useEffect(() => { setLines(data.words.lines); setPast([]); setTap(null) }, [data.words.lines])
   const dirty = lines !== data.words.lines
@@ -190,6 +191,13 @@ export default function SyncEditor({
           {line && <Button small look="quiet" onClick={() => setChosen(null)}>Select no line</Button>}
           <Button small look="quiet" disabled={!past.length || Boolean(tap)} onClick={() => { setLines(past.at(-1)!); setPast(past.slice(0, -1)) }}>Undo</Button>
         </>}
+      </Row>}
+      {withLyrics && !locked && <Row title="Speed" note="For sped-up or slowed songs, when the lyrics start right and then drift away. First move the first line of this part into place, then change the speed until the last one fits too. The first line, or the line you selected, stays where it is.">
+        {([['1 % faster', 1 / 1.01], ['0.1 % faster', 1 / 1.001], ['0.1 % slower', 1.001], ['1 % slower', 1.01]] as const).map(([name, by]) => (
+          <Button key={name} small disabled={frozen || !visible.length} onClick={() => edit(stretchAll(lines, by, (line ?? visible[0].l).words[0].start))}>{name}</Button>))}
+        {v.no_ai && <Button small busy={listen.busy} disabled={dirty} title="A speech model on this computer times every word again. Takes about a minute."
+          onClick={() => listen.run(async () => remember(await put<Video>(`/videos/${v.id}/listen`, {})))}>Listen to the singing instead</Button>}
+        {listen.error && <Notice tone="bad">{listen.error}</Notice>}
       </Row>}
       {hasVideo && <Row title="Video" note={`It plays from ${clockExact(videoStart)} to ${clockExact(turn)} of ${clockExact(total)}.${videoStart + length > turn ? ' That is shorter than the clip, so it then plays backwards and forwards again.' : ''} Move the end to leave out a black or broken ending.`}>
         <Nudge label="Move the video" steps={[-1, -0.05, 0.05, 1]} onStep={(by) => onVideoStart(clampVideo(videoStart - by))} />

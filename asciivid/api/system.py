@@ -63,10 +63,10 @@ def change_settings(changes: dict[str, dict[str, Any]] = Body()) -> dict[str, An
 
 
 @router.get("/styles")
-def list_styles() -> list[dict[str, Any]]:
+def list_styles(editor: bool = False) -> list[dict[str, Any]]:
     return [{"name": s.name, "label": s.label, "description": s.description, "color_mode": s.color_mode,
              "palettes": [p.model_dump() for p in s.palettes], "effects": list(s.effects), "theme": theme_css(s)}
-            for s in styles.presets().values()]
+            for s in (styles.editor_looks() if editor else styles.presets()).values()]
 
 
 def _size(folder: Path) -> int:

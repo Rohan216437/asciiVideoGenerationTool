@@ -1,6 +1,7 @@
 import math
 
 import httpx
+import numpy as np
 import pytest
 
 from asciivid import align
@@ -142,3 +143,33 @@ def test_lost_words_come_back_across_an_instrumental_break():
     assert close_leaps(song, 60, 0.35, 0.1) == 1
     assert 10.4 <= lost[2].start < 11.5 and lost[2].low
     assert pause[1].start == 36.0
+
+
+def singing(starts, sung, duration, hop=0.05):
+    """A vocal curve: loud while a line is sung, with some noise."""
+    t = np.arange(int(duration / hop)) * hop
+    level = np.random.default_rng(1).uniform(0, 0.25, len(t))
+    for a, d in zip(starts, sung, strict=True):
+        level[(t >= a) & (t < a + d)] += 0.6
+    return level.tolist(), hop
+
+
+@pytest.mark.parametrize("scale, shift", [(0.921, 0.85), (1.2, -1.0), (1.0, 4.0), (1.0, 0.1), (0.8, 0.0)])
+def test_lyrics_of_another_version_are_brought_to_this_speed(scale, shift):
+    rng = np.random.default_rng(3)
+    lines = [" ".join(["word"] * int(rng.integers(3, 9))) for _ in range(24)]
+    gaps = [len(x.split()) * 0.51 + rng.uniform(0.6, 4) for x in lines]
+    times = (3 + np.concatenate([[0], np.cumsum(gaps[:-1])])).tolist()
+    real = [t * scale + shift for t in times]
+    level, hop = singing(real, [len(x.split()) * 0.51 * scale for x in lines], 190)
+    lyrics = Lyrics(lines, times, "lrc")
+    song, warnings = align.align(lyrics, None, level, hop, 190, AlignCfg(enabled=False))
+    assert max(abs(line.start - t) for line, t in zip(song.lines, real, strict=True)) < 0.35
+    assert any("adjusted" in w for w in warnings) == ((scale, shift) != (1.0, 0.1))
+
+
+def test_speed_is_left_alone_when_nothing_fits_clearly():
+    lyrics = Lyrics(["some words here"] * 20, [3 + 5.0 * i for i in range(20)], "lrc")
+    noise = np.random.default_rng(2).uniform(0, 1, 3000).tolist()
+    assert align.find_speed(lyrics, noise, 0.05, 150) is None
+    assert align.find_speed(Lyrics(["a"] * 20), noise, 0.05, 150) is None

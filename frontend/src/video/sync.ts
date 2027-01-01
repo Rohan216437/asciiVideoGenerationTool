@@ -44,6 +44,12 @@ export function shiftAll(lines: Line[], by: number): Line[] {
   return lines.map((l) => ({ ...l, words: l.words.map((w) => ({ ...w, start: ms(w.start + d), end: ms(w.end + d) })) }))
 }
 
+/** Another speed: every time is stretched around `pivot`, which stays. 1.01 = 1 % slower lyrics. */
+export function stretchAll(lines: Line[], by: number, pivot: number): Line[] {
+  const move = (t: number) => ms(Math.max(0, pivot + (t - pivot) * by))
+  return tidy(lines.map((l) => ({ ...l, words: l.words.map((w) => ({ ...w, start: move(w.start), end: move(w.end) })) })))
+}
+
 /** A word is sung now. The rest of its line keeps its rhythm and comes along. */
 export function tapWord(lines: Line[], li: number, wi: number, now: number): Line[] {
   const ws = lines[li].words

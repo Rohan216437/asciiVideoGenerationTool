@@ -18,7 +18,7 @@ def video_out(v: Video, metrics: dict[str, dict[str, float]] | None = None) -> d
     d = v.model_dump(exclude={"source", "song_source", "style_params", "lyrics_text", "created_at", "rendered_at",
                               "published_at", "insights_at"})
     d |= {k: iso(getattr(v, k)) for k in ("created_at", "rendered_at", "published_at", "insights_at")}
-    d["has_object"] = v.has_object
+    d["has_object"], d["only_song"] = v.has_object, v.only_song
     d["source_url"] = v.source if v.is_url else ""
     d["own_song"] = bool(v.song_source)
     d["song_url"] = v.song_source if v.song_is_url else ""

@@ -3,7 +3,7 @@ import { get, type Connection, type SystemInfo } from './api'
 import { useLive } from './live'
 import { cx, Notice, useLoad } from './ui'
 
-const tabs = [['/', 'Videos'], ['/new', 'New video'], ['/words', 'Word art'], ['/channel', 'Channel'], ['/connections', 'Connections'], ['/settings', 'Settings']] as const
+const tabs = [['/', 'Videos'], ['/new', 'New video'], ['/words', 'Word art'], ['/lyric-code', 'Lyric code'], ['/channel', 'Channel'], ['/connections', 'Connections'], ['/settings', 'Settings']] as const
 const names = { youtube: 'YouTube', instagram: 'Instagram' }
 
 export default function App() {
@@ -20,14 +20,14 @@ export default function App() {
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-20 border-b border-line bg-panel">
-        <div className="mx-auto flex max-w-[1240px] flex-wrap items-stretch gap-x-6 px-5">
+        <div className="mx-auto flex max-w-[1240px] flex-wrap items-stretch gap-x-4 px-5">
           <Link to="/" className="flex items-center py-3 font-mono font-bold tracking-tight">
             ascii lyric studio
           </Link>
           <nav aria-label="Pages" className="order-3 -mx-1 flex w-full overflow-x-auto sm:order-none sm:w-auto">
             {tabs.map(([to, label]) => (
               <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => cx(
-                'flex items-center border-b-2 px-3 py-3 whitespace-nowrap',
+                'flex items-center border-b-2 px-2.5 py-3 whitespace-nowrap',
                 isActive ? 'border-accent text-ink' : 'border-transparent text-soft hover:text-ink')}>{label}</NavLink>
             ))}
           </nav>

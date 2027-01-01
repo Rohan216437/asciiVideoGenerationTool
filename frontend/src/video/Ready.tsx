@@ -43,9 +43,9 @@ export default function Ready({ v }: { v: Video }) {
         <Panel title="Not happy with it?">
           <p className="mb-3 text-sm text-soft">
             Used {clock(v.clip_start ?? 0)} to {clock(v.clip_end ?? 0)} with {v.style}. Word timings are kept.{' '}
-            {v.has_object ? 'The song is kept until you publish.' : v.is_url ? 'The source video is downloaded again for another render.' : 'The source video was deleted after the render, so another render needs the original file once more.'}
+            {v.only_song ? 'The song is kept until you publish.' : v.is_url ? 'The source video is downloaded again for another render.' : 'The source video was deleted after the render, so another render needs the original file once more.'}
           </p>
-          {v.is_url || v.has_object ? <Button busy={again.busy} onClick={() => again.run(async () => remember(await post<Video>(`/videos/${v.id}/reopen`)))}>Change clip, style or username position</Button>
+          {v.is_url || v.only_song ? <Button busy={again.busy} onClick={() => again.run(async () => remember(await post<Video>(`/videos/${v.id}/reopen`)))}>Change clip, style or username position</Button>
             : <UploadInstead v={v} label="Choose the original file to change clip, style or username position" />}
           {again.error && <div className="mt-3"><Notice tone="bad">{again.error}</Notice></div>}
         </Panel>

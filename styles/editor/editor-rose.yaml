@@ -1,0 +1,9 @@
+label: Rose
+description: Dark pink, for love songs
+charset: " .:+=#@"
+color_mode: mono
+background: "#1c0a14"
+palettes:
+  - {colors: ["#1c0a14", "#ff6fa3"], accent: "#ff6fa3"}
+shift: {mode: none}
+code_theme: {builtin: "#ff9ab8", function: "#e0b3ff", string: "#ffd0dc", operator: "#ffb072", keyword: "#ff7fd0", comment: "#5c6478", name: "#c9ced6"}

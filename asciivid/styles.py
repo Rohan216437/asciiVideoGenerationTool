@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 from collections.abc import Iterable, Mapping, Sequence
 from functools import lru_cache
+from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
@@ -66,11 +67,23 @@ class Style(BaseModel):
     hue_offset: float = 0.0
 
 
+def _load(folder: Path) -> dict[str, Style]:
+    return {p.stem: Style(name=p.stem, **yaml.safe_load(p.read_text("utf-8"))) for p in sorted(folder.glob("*.yaml"))}
+
+
+@lru_cache(maxsize=1)
+def editor_looks() -> dict[str, Style]:
+    """Colours of the 3D code editor (`render/editor3d.py`); never suggested for other videos."""
+    return _load(STYLE_DIR / "editor")
+
+
+def known() -> dict[str, Style]:
+    return presets() | editor_looks()
+
+
 @lru_cache(maxsize=1)
 def presets() -> dict[str, Style]:
-    out = {}
-    for path in sorted(STYLE_DIR.glob("*.yaml")):
-        out[path.stem] = Style(name=path.stem, **yaml.safe_load(path.read_text("utf-8")))
+    out = _load(STYLE_DIR)
     if not out:
         raise FileNotFoundError(f"no style presets in {STYLE_DIR}")
     return out
@@ -78,7 +91,7 @@ def presets() -> dict[str, Style]:
 
 def resolve(name: str, seed: int) -> Style:
     """A preset plus a seeded variation inside safe ranges. Same name + seed = same look."""
-    base = presets().get(name)
+    base = known().get(name)
     if base is None:
         raise ValueError(f"unknown style {name!r}; available: {', '.join(presets())}")
     s = base.model_copy(deep=True)
@@ -106,11 +119,12 @@ def resolve(name: str, seed: int) -> Style:
 
 def choose(
     cfg: StylesCfg, recent: Sequence[str], views: Mapping[str, float] | None = None,
-    rng: random.Random | None = None, count: int = 1, exclude: Iterable[str] = (),
+    rng: random.Random | None = None, count: int = 1, exclude: Iterable[str] = (), editor: bool = False,
 ) -> list[str]:
     """Pick `count` different presets for "auto", newest videos' styles excluded."""
     rng = rng or random.Random()
-    names = [n for n in presets() if n not in set(exclude)] or list(presets())
+    pool_of = editor_looks() if editor else presets()
+    names = [n for n in pool_of if n not in set(exclude)] or list(pool_of)
     blocked = set(recent[: cfg.avoid_last]) if cfg.avoid_last else set()
     pool = [n for n in names if n not in blocked]
     if len(pool) < count:  # everything was used lately: allow the oldest ones back in

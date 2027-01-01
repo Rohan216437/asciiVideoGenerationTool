@@ -1,0 +1,9 @@
+label: Emerald
+description: Green on black, like an old terminal
+charset: " .:+=#@"
+color_mode: mono
+background: "#07120e"
+palettes:
+  - {colors: ["#07120e", "#3ee6a0"], accent: "#3ee6a0"}
+shift: {mode: none}
+code_theme: {builtin: "#7fe0c0", function: "#6fd0ff", string: "#c8f5a0", operator: "#e8d27a", keyword: "#5cf0b8", comment: "#5c6478", name: "#c9ced6"}

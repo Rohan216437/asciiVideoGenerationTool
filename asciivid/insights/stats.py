@@ -135,6 +135,8 @@ YOUNG = timedelta(days=3)  # still collecting most of its views: left out of the
 
 
 def _picture(v: Video) -> str:
+    if v.editor:
+        return "3D code editor"
     return "word art" if v.word_art else "generated object" if v.object_text or v.object_image else "music video"
 
 
@@ -154,7 +156,8 @@ def _row(found: dict[str, Any], v: Video | None, stored: dict[int, dict[str, dic
                             "watched": ig.get("avg_watch_percentage")},
         "made": v and {
             "video_id": v.id, "song": v.title, "artist": v.artist.strip(), "style": v.style,
-            "layout": LAYOUTS.get(v.lyrics_mode, v.lyrics_mode), "picture": _picture(v),
+            "layout": "lyrics as code" if v.editor else LAYOUTS.get(v.lyrics_mode, v.lyrics_mode),
+            "picture": _picture(v),
             "object": v.object_text, "part": "chorus" if v.clip_type == "chorus" else "other part"},
     }
 

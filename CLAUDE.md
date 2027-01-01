@@ -44,11 +44,22 @@ web form / CLI -> `Video` row -> `prepare` job -> user picks clip and style -> `
 | word art (object written with words) | `render/wordart.py` (phrases, text stream, sung line), `render/ascii.py: scene_cells`, `assets/words/`, `frontend/src/pages/WordArt.tsx`; `Video.word_art` = lyrics, love or own |
 | part of the video shown (crop frame) | `compose.crop_box`, `frontend/src/video/CropFrame.tsx`; `Video.crop` = x, y, zoom |
 
-## Three kinds of input
+## Lyric code (3D code editor: page `/lyric-code`, `asciivid render song.mp3 --editor`)
+`Video.editor` -> `Request.editor` -> `Clip.editor`: only a song, no picture; everything else (clip step, previews, publish)
+is the normal pipeline, `lyrics_mode` is always `full_ascii`. `compose.render` then uses `render/editor3d.py: Editor3D`
+in place of `Composer` (same `frame`/`cells`/`paint`/`cover_time`). `editor_code.py` turns sung lines into code by rules;
+`matrix(i)` is the camera (plane in em -> px), `_camera` follows the cursor, `_typed` draws the line being sung,
+`_focus` is light and lens blur. Colours: `styles/editor/*.yaml` (`styles.editor_looks()`, not in `presets()`).
+`Video.no_ai` (default on that page) skips Demucs and Whisper: lyrics from the text or LRCLIB, words timed by length.
+`PUT /videos/{id}/listen` turns it off for a prepared song. Sped-up songs: `align.to_this_version` finds the speed and shift of
+the line times from the vocals (only when one speed clearly wins, seldom without Demucs); by hand: `sync.ts: stretchAll`.
+
+## Four kinds of input
 | | `Video` row | `pipeline.Request` |
 |---|---|---|
 | video with its own sound | `source` | `source`; picture follows the sound, or plays back and forth over `video_start`..`video_end` when an end is set |
 | video + other song | `source`, `song_source` | `source`, `song`; picture plays back and forth between `video_start` and `video_end` (0 = file end; `compose.read_frames`) |
+| lyric code: song only | `source`, `editor` | `song` = row's `source`, `editor=True`; no picture file (`Video.only_song`, also true for objects) |
 | generated object + song | `source`, `object_text` / `object_image` / `object_caption` | `song` = row's `source`, `object=Wanted`; no picture file |
 
 `jobs.project_for` translates between the two.

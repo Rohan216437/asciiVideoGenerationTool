@@ -25,6 +25,7 @@ from .media import Progress, _tail, color_filters, quiet, run_ffmpeg, tool
 from .objects import Found
 from .render.ascii import AsciiRenderer, Cells
 from .render.codepanel import CodePanel
+from .render.editor3d import Editor3D
 from .render.endcard import EndCard
 from .render.flyin import FlyIn
 from .render.hud import SAFE_BOTTOM, SAFE_TOP, HandleTag, Hud, TabBar, Window
@@ -62,6 +63,7 @@ class Clip:
     places: dict[str, Any] = field(default_factory=dict)  # moved "hud", "subtitles", "note": x, y of the free room
     note: str = ""  # the user's own text on the video; like the handle, not in previews (the page draws it)
     fly_in: bool = False  # the picture starts as large characters that fly into place
+    editor: bool = False  # the lyrics typed in a 3D code editor, on the whole screen; no picture
 
     @property
     def length(self) -> float:
@@ -197,6 +199,9 @@ class Composer:
         cells = self.ascii.scene_cells(self.scene, f) if self.scene else self.ascii.to_cells(src, f)
         return self.endcard.apply(cells, f) if self.endcard else cells
 
+    def cover_time(self) -> float:
+        return cover_time(self)
+
     def paint(self, cells: Cells, f: Frame) -> np.ndarray:
         L = self.L
         out = np.empty((L.H, L.W, 3), np.uint8)
@@ -299,7 +304,9 @@ def read_frames(clip: Clip, cfg: Config, size: tuple[int, int], count: int) -> I
                 yield frame
 
 
-def _encoder_args(clip: Clip, cfg: Config, comp: Composer, seconds: float, out: Path, quick: bool) -> list[str]:
+def _encoder_args(
+    clip: Clip, cfg: Config, comp: Composer | Editor3D, seconds: float, out: Path, quick: bool,
+) -> list[str]:
     o = cfg.output
     args = [
         tool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
@@ -323,10 +330,10 @@ def _encoder_args(clip: Clip, cfg: Config, comp: Composer, seconds: float, out: 
 def render(
     clip: Clip, cfg: Config, out: Path, scale: float = 1.0, seconds: float | None = None,
     progress: Progress = quiet,
-) -> Composer:
+) -> Composer | Editor3D:
     """Render the clip to `out`. `seconds` renders only the beginning (for previews)."""
     count = round(seconds * float(clip.fps)) if seconds else None
-    comp = Composer(clip, cfg, scale, count)
+    comp = Editor3D(clip, cfg, scale, count) if clip.editor else Composer(clip, cfg, scale, count)
     n = comp.frames
     length = n / comp.fps
     out.parent.mkdir(parents=True, exist_ok=True)

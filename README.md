@@ -163,6 +163,26 @@ asciivid styles
 asciivid demo            # renders a generated song, to check the installation
 ```
 
+### Lyric code: the song typed in a 3D editor
+
+The **Lyric code** page needs only a song. The lyrics are typed as code on a tilted screen: each word appears in a glowing
+box when it is sung, the camera follows the cursor, and lines far from it blur. "but I still love you" becomes
+`but.I.still("love you");`, by fixed rules.
+
+No AI is involved unless you ask for it. Lyrics come from your text or from LRCLIB, a free lyrics database, and the picture
+is drawn by code. For the moment each word appears you choose:
+
+- **Without AI** (default): lines start at the times of the synced lyrics, words are spread by their length, usually within
+  half a second. With plain lyrics that have no times it only fits roughly, so paste a timed `.lrc` or move the lines by hand.
+- **Listen to the singing**: a speech model on your computer finds each word. Slower and more exact.
+
+Sped-up or slowed songs: synced lyrics are usually made for the original speed, so choose **Listen to the singing**. The
+speed difference is then found and corrected. For a song prepared without AI, use **Speed** or **Listen to the singing
+instead** under "Match song and lyrics".
+
+In the terminal: `asciivid render song.mp3 --editor --title "Song" --artist "Name" --style editor-rose` (`--listen` for the
+speech model). Colours are files in [`styles/editor/`](styles/editor).
+
 ## Settings
 
 [`config.yaml`](config.yaml) lists every option with an explanation. The Settings page covers the common ones; its

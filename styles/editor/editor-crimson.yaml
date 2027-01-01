@@ -1,0 +1,9 @@
+label: Crimson
+description: Deep red, for hard or sad songs
+charset: " .:+=#@"
+color_mode: mono
+background: "#170809"
+palettes:
+  - {colors: ["#170809", "#ff5a5f"], accent: "#ff5a5f"}
+shift: {mode: none}
+code_theme: {builtin: "#ff9d8a", function: "#ffc2a6", string: "#ffe3c8", operator: "#e8a05c", keyword: "#ff7a9c", comment: "#5c6478", name: "#c9ced6"}

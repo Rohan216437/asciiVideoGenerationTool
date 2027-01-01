@@ -1,0 +1,9 @@
+label: Violet
+description: Purple light and soft contrasts
+charset: " .:+=#@"
+color_mode: mono
+background: "#120c20"
+palettes:
+  - {colors: ["#120c20", "#b18cff"], accent: "#b18cff"}
+shift: {mode: none}
+code_theme: {builtin: "#ff8fc0", function: "#9fb0ff", string: "#a8e6d0", operator: "#ffc987", keyword: "#d0a0ff", comment: "#5c6478", name: "#c9ced6"}

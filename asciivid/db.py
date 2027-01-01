@@ -42,6 +42,8 @@ class Video(SQLModel, table=True):
     word_art: str = ""  # the object is written with words: lyrics, love or own; empty = drawn in characters
     word_art_text: str = ""  # own words, one phrase per line
     object_scene: str = ""  # objects.SCENES key, chosen from the prompt when the object was saved
+    editor: bool = False  # the lyrics typed in a 3D code editor; `source` is then only heard
+    no_ai: bool = False  # no speech or separation models for this song
     lyrics_text: str = ""
     lyrics_source: str = ""
     duration: float = 0
@@ -83,6 +85,11 @@ class Video(SQLModel, table=True):
     @property
     def has_object(self) -> bool:
         return bool(self.object_text or self.object_image)
+
+    @property
+    def only_song(self) -> bool:
+        """`source` is a song, not a video."""
+        return self.has_object or self.editor
 
     @property
     def tag(self) -> tuple[float, float] | None:

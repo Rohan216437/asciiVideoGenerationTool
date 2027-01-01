@@ -7,6 +7,7 @@ import './index.css'
 import Connections from './pages/Connections'
 import Dashboard from './pages/Dashboard'
 import NewVideo from './pages/NewVideo'
+import LyricCode from './pages/LyricCode'
 import Settings from './pages/Settings'
 import VideoPage from './pages/VideoPage'
 import WordArt from './pages/WordArt'
@@ -18,6 +19,7 @@ const router = createBrowserRouter([{
     { index: true, element: <Dashboard /> },
     { path: 'new', element: <NewVideo /> },
     { path: 'words', element: <WordArt /> },
+    { path: 'lyric-code', element: <LyricCode /> },
     { path: 'channel', element: <ChannelPage /> },
     { path: 'videos/:id', element: <VideoPage /> },
     { path: 'connections', element: <Connections /> },

@@ -166,9 +166,10 @@ def split_words(words: list[Word], limit: int = 42) -> list[Line]:
 
 def find(
     user_text: str, artist: str, title: str, duration: float, vocals: Callable[[], Path], cfg: LyricsCfg,
-    progress: Progress = quiet,
+    progress: Progress = quiet, listen: bool = True,
 ) -> Lyrics:
-    """Best available lyrics; an empty result means none were found (the song may be instrumental)."""
+    """Best available lyrics; an empty result means none were found (the song may be instrumental).
+    `listen` allows the speech model as a last resort."""
     if user_text.strip():
         out = parse(user_text)
         if out.lines:
@@ -178,5 +179,7 @@ def find(
         progress(0.05, "Looking up lyrics on LRCLIB")
         if out := from_lrclib(artist, title, duration, cfg):
             return out
+    if not listen:
+        return Lyrics()
     progress(0.1, "No lyrics found online, listening to the vocals")
     return transcribe(vocals(), cfg, duration, progress) or Lyrics()
